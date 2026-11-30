@@ -29,8 +29,8 @@ export async function POST(req: Request) {
     if (!sesionSigueValiendo(actual, base)) return sesionVencida();
     const payload = await buildSessionPayload(actual.idUsuario);
     if (!payload) return sesionVencida();
-    const perfiles = perfilesMovil(payload.modules);
-    if (!perfiles.length) return sesionVencida('Tu usuario ya no tiene el rol Operario Maquinaria ni Mecánico.');
+    const perfiles = perfilesMovil(payload.modules, payload.roleNames);
+    if (!perfiles.length) return sesionVencida('Tu usuario ya no tiene ningún rol de la app de maquinaria.');
     if (actual.huella) payload.huella = actual.huella;
     const { token: nuevo, segundos } = signToken(payload, { jti: actual.jti, inicio });
     return NextResponse.json({ token: nuevo, venceEn: segundos, perfiles }, { headers: { 'Cache-Control': 'no-store' } });

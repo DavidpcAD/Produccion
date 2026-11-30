@@ -6,7 +6,7 @@ import { equiposDelOperador, operadorMant } from '@/lib/movil/maquinaria';
 // Es lo primero que pide la app: con 1 máquina entra directo a sus botones, con
 // varias muestra la lista.
 export async function GET(req: Request) {
-  const auth = await sesionMovil(req, 'maquinaria');
+  const auth = await sesionMovil(req, 'operario');
   if (auth.error) return auth.error;
   try {
     const op = await operadorMant(auth.sesion);

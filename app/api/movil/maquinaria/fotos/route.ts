@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { sesionMovil } from '@/lib/movil/sesion';
+import { sesionMovil, TODOS_LOS_PERFILES } from '@/lib/movil/sesion';
 import { getDb, sql } from '@/lib/db';
 
 // POST → una foto tomada en la app (avería, problema del checklist o material).
@@ -10,7 +10,7 @@ const MAXIMO = 8 * 1024 * 1024; // la app las manda comprimidas (~300 KB); esto 
 const TIPOS = ['image/jpeg', 'image/png', 'image/webp'];
 
 export async function POST(req: Request) {
-  const auth = await sesionMovil(req, ['maquinaria', 'mecanico']);
+  const auth = await sesionMovil(req, TODOS_LOS_PERFILES);
   if (auth.error) return auth.error;
 
   let archivo: FormDataEntryValue | null;

@@ -10,8 +10,8 @@ import { mensajeSinRol, perfilesMovil } from '@/lib/movil/sesion';
 // bitácora), con dos diferencias:
 //   · el token vuelve en el cuerpo (el teléfono lo guarda en SecureStore y lo
 //     manda en `Authorization: Bearer`), no en una cookie;
-//   · solo entra quien tiene el rol de Producción "Operario Maquinaria" o
-//     "Mecánico"; la respuesta dice con qué perfiles (la app arma sus pestañas).
+//   · solo entra quien tiene el rol de Producción "Operario Maquinaria",
+//     "Mecánico" o "Mantenimiento"; la respuesta dice con qué perfiles (la app arma sus pestañas).
 const LIMITE_CUENTA = { maxFallos: 5, ventanaMs: 15 * 60_000, bloqueoMs: 15 * 60_000 };
 const LIMITE_IP = { maxFallos: 25, ventanaMs: 15 * 60_000, bloqueoMs: 15 * 60_000 };
 
@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
 
     const payload = await buildSessionPayload(user.idUsuario);
     if (!payload) return json({ error: 'Usuario no encontrado.' }, 404);
-    const perfiles = perfilesMovil(payload.modules);
+    const perfiles = perfilesMovil(payload.modules, payload.roleNames);
     if (!perfiles.length) return json({ error: mensajeSinRol() }, 403);
 
     const { token, segundos } = signToken(payload);

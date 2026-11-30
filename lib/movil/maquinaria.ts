@@ -35,8 +35,9 @@ export interface OperadorMant {
 }
 
 /** Fila de mant.Usuarios del operario (la crea la primera vez). El mecánico usa
- *  la misma, pero se crea con rol 'tecnico' (el que en la web ejecuta OT). */
-export async function operadorMant(sesion: SesionMovil, rolNuevo: 'operador' | 'tecnico' = 'operador'): Promise<OperadorMant> {
+ *  la misma, pero se crea con rol 'tecnico' (el que en la web ejecuta OT), y
+ *  Mantenimiento con 'admin', como lo crea la web. */
+export async function operadorMant(sesion: SesionMovil, rolNuevo: 'operador' | 'tecnico' | 'admin' = 'operador'): Promise<OperadorMant> {
   const usuario = (sesion.username || sesion.cedula || String(sesion.idUsuario)).trim();
   const nombre = (sesion.nombre || usuario).trim();
   const db = await getDb();

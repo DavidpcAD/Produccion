@@ -6,7 +6,7 @@ import { guardarUbicacion, leerUbicacion } from '@/lib/movil/telefonos';
 // Solicitar material para una máquina (aceite, filtros, grasa…). Queda en
 // mant.SolicitudesMateriales con número SM-xxxx.
 export async function POST(req: Request) {
-  const auth = await sesionMovil(req, 'maquinaria');
+  const auth = await sesionMovil(req, 'operario');
   if (auth.error) return auth.error;
   const body = await req.json().catch(() => null);
   const equipoId = typeof body?.equipoId === 'string' ? body.equipoId : '';
