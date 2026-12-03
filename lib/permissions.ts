@@ -338,7 +338,11 @@ function modulosDeRol(nombre?: string, tipo?: string): Modulo[] | '*' | undefine
   // Super Admin (por nombre o por tipo de "Administracion")
   if (n.startsWith('superadmin') || n === 'super admin' || n === 'administrador' ||
       t === 'super admin' || t === 'superadmin' || t === 'superadministrador') return '*';
-  if (n === 'presupuestista') return ['presupuesto'];
+  // Presupuestista: su módulo 'presupuesto' MÁS 'bodega' para hacer pedidos de
+  // material en "Mis solicitudes" (decisión de David 2026-12-03), igual que
+  // Mantenimiento. No recibe material ni entra a proveeduría/aprobación. Su
+  // pantalla de entrada sigue siendo /proyectos (va antes que Compras).
+  if (n === 'presupuestista') return ['presupuesto', 'bodega'];
   // Gerencia (KPI Adelante): su único módulo 'gerencia' (tablero de KPIs). Se
   // matchea por NOMBRE, igual que presupuestista/mantenimiento (el tipo del rol es
   // "General"/vacío). Es EXCLUSIVO: el '*' del Super Admin NO lo otorga, solo este rol.
