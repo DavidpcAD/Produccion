@@ -16,6 +16,7 @@ import { getDb, sql } from '@/lib/db';
 import { detalleRestante, urgenciaPlan, type UrgenciaPlan } from '@/lib/mantenimiento/planUtils';
 import type { Equipo as EquipoMant, PlanMantenimiento } from '@/lib/mantenimiento/types';
 import type { OperadorMant } from './maquinaria';
+import type { SesionMovil } from './sesion';
 
 const OFFSET_CR = '-06:00';
 const ES_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -35,6 +36,12 @@ export class ErrorTaller extends Error {
 export function faltaMigracion(err: unknown): boolean {
   const m = (err as Error)?.message ?? '';
   return /Invalid column name '(tecnicoId|duracionMinutos)'/i.test(m);
+}
+
+/** Con qué rol queda (si es nueva) su fila de mant.Usuarios: Mantenimiento
+ *  es 'admin' como en la web; el mecánico, 'tecnico'. */
+export function rolMant(sesion: SesionMovil): 'admin' | 'tecnico' {
+  return sesion.perfiles.includes('mantenimiento') ? 'admin' : 'tecnico';
 }
 
 // ── Máquinas ─────────────────────────────────────────────────────────────────
@@ -537,6 +544,104 @@ export async function terminarOt(args: {
     await tx.rollback().catch(() => {});
     throw err;
   }
+}
+
+// ── Crear OT (perfil mantenimiento) ─────────────────────────────────────────
+
+export const TIPOS_OT = ['correctivo', 'preventivo'] as const;
+export const PRIORIDADES_OT = ['baja', 'media', 'alta', 'urgente'] as const;
+
+/** Abre una OT nueva (como "Nueva OT" en la web): queda abierta y sin dueño,
+ *  para que cualquier mecánico la empiece. */
+export async function crearOt(args: {
+  equipoId: string;
+  yo: OperadorMant;
+  titulo: string;
+  descripcion: string;
+  tipo: (typeof TIPOS_OT)[number];
+  prioridad: (typeof PRIORIDADES_OT)[number];
+}): Promise<{ id: string; numero: string }> {
+  const db = await getDb();
+  const tx = new sql.Transaction(db);
+  await tx.begin();
+  try {
+    const eq = await tx.request().input('equipoId', sql.UniqueIdentifier, args.equipoId)
+      .query('SELECT horometroActual FROM mant.Equipos WHERE id = @equipoId');
+    if (!eq.recordset[0]) throw new ErrorTaller('Esa máquina no existe.', 404);
+    const c = await tx.request().query<{ anterior: number }>(`
+      IF NOT EXISTS (SELECT 1 FROM mant.Contadores WITH (UPDLOCK, HOLDLOCK) WHERE nombre = 'ot')
+        INSERT INTO mant.Contadores (nombre, valor) VALUES ('ot', 1);
+      UPDATE mant.Contadores SET valor = valor + 1 OUTPUT INSERTED.valor - 1 AS anterior WHERE nombre = 'ot';`);
+    const numero = 'OT-' + String(Number(c.recordset[0].anterior)).padStart(4, '0');
+    const pie = `Creada desde la app de maquinaria por ${args.yo.nombre}.`;
+    const ins = await tx.request()
+      .input('numero', sql.VarChar(20), numero)
+      .input('equipoId', sql.UniqueIdentifier, args.equipoId)
+      .input('tipo', sql.NVarChar(40), args.tipo)
+      .input('prioridad', sql.NVarChar(40), args.prioridad)
+      .input('titulo', sql.NVarChar(400), args.titulo)
+      .input('descripcion', sql.NVarChar(sql.MAX), args.descripcion ? `${args.descripcion}\n\n${pie}` : pie)
+      .input('horometro', sql.Decimal(18, 2), Number(eq.recordset[0].horometroActual ?? 0))
+      .query(`
+        INSERT INTO mant.OrdenesTrabajo (numero, equipoId, tipo, prioridad, titulo, descripcion, responsable,
+          horometroApertura, estado, checklist, fotos, repuestosUsados)
+        OUTPUT INSERTED.id
+        VALUES (@numero, @equipoId, @tipo, @prioridad, @titulo, @descripcion, '', @horometro, 'abierta', '[]', '[]', '[]')`);
+    await tx.commit();
+    return { id: up(ins.recordset[0].id), numero };
+  } catch (err) {
+    await tx.rollback().catch(() => {});
+    throw err;
+  }
+}
+
+// ── Pedidos de material (perfil mantenimiento) ──────────────────────────────
+
+export interface PedidoMaterial {
+  id: string;
+  numero: string;
+  solicitante: string;
+  fecha: string;
+  equipoId: string | null;
+  equipoNombre: string | null;
+  equipoTipo: string | null;
+  items: { nombre: string; cantidad: number; unidad: string }[];
+  notas: string | null;
+  fotos: number;
+}
+
+/** Las solicitudes de material (SM-xxxx) más recientes. Hoy no tienen estado. */
+export async function pedidosMaterial(): Promise<PedidoMaterial[]> {
+  const db = await getDb();
+  const r = await db.request().query(`
+    SELECT TOP 150 s.id, s.numero, s.solicitante, s.fecha, s.equipoId, s.items, s.notas, s.fotos,
+           e.nombre AS equipoNombre, e.tipo AS equipoTipo
+    FROM mant.SolicitudesMateriales s LEFT JOIN mant.Equipos e ON e.id = s.equipoId
+    ORDER BY s.fecha DESC`);
+  return r.recordset.map((f) => {
+    let items: PedidoMaterial['items'] = [];
+    let fotos = 0;
+    try {
+      items = (JSON.parse(String(f.items ?? '[]')) as Array<Record<string, unknown>>).map((i) => ({
+        nombre: String(i.nombre ?? ''), cantidad: Number(i.cantidad ?? 0), unidad: String(i.unidad ?? ''),
+      }));
+    } catch { /* ítems ilegibles */ }
+    try {
+      fotos = (JSON.parse(String(f.fotos ?? '[]')) as unknown[]).length;
+    } catch { /* sin fotos */ }
+    return {
+      id: up(f.id),
+      numero: String(f.numero),
+      solicitante: String(f.solicitante ?? ''),
+      fecha: iso(f.fecha)!,
+      equipoId: f.equipoId ? up(f.equipoId) : null,
+      equipoNombre: f.equipoNombre ?? null,
+      equipoTipo: f.equipoTipo ?? null,
+      items,
+      notas: f.notas ? String(f.notas) : null,
+      fotos,
+    };
+  });
 }
 
 // ── Repuestos ────────────────────────────────────────────────────────────────

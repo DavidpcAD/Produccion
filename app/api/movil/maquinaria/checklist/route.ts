@@ -4,7 +4,7 @@ import { checklistDelEquipo, equipoAsignado, operadorMant } from '@/lib/movil/ma
 
 // Los puntos del checklist "antes de arrancar" de una máquina asignada.
 export async function GET(req: Request) {
-  const auth = await sesionMovil(req, 'maquinaria');
+  const auth = await sesionMovil(req, 'operario');
   if (auth.error) return auth.error;
   const equipoId = new URL(req.url).searchParams.get('equipoId') ?? '';
   try {

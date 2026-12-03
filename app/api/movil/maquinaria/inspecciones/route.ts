@@ -7,7 +7,7 @@ import { guardarUbicacion, leerUbicacion } from '@/lib/movil/telefonos';
 // respondido (Bien, o Falla con lo que se encontró): la app no deja avanzar sin
 // responder, y acá se vuelve a comprobar contra los puntos de la base.
 export async function POST(req: Request) {
-  const auth = await sesionMovil(req, 'maquinaria');
+  const auth = await sesionMovil(req, 'operario');
   if (auth.error) return auth.error;
   const body = await req.json().catch(() => null);
   const equipoId = typeof body?.equipoId === 'string' ? body.equipoId : '';

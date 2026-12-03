@@ -1,13 +1,13 @@
 import { NextResponse } from 'next/server';
-import { sesionMovil } from '@/lib/movil/sesion';
+import { PERFILES_TALLER, sesionMovil } from '@/lib/movil/sesion';
 import { leerFotos, operadorMant } from '@/lib/movil/maquinaria';
-import { errorDeTaller, esId, terminarOt, type LineaUsada } from '@/lib/movil/taller';
+import { errorDeTaller, esId, terminarOt, type LineaUsada, rolMant } from '@/lib/movil/taller';
 
 const UNA_SEMANA_MIN = 7 * 24 * 60; // tope de cordura
 
 // POST → el mecánico termina la OT: cuánto duró, qué hizo y qué repuestos usó.
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await sesionMovil(req, 'mecanico');
+  const auth = await sesionMovil(req, PERFILES_TALLER);
   if (auth.error) return auth.error;
   const { id } = await params;
   if (!esId(id)) return NextResponse.json({ error: 'Esa OT no existe.' }, { status: 404 });
@@ -33,7 +33,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
 
   try {
-    const yo = await operadorMant(auth.sesion, 'tecnico');
+    const yo = await operadorMant(auth.sesion, rolMant(auth.sesion));
     const r = await terminarOt({ otId: id, yo, duracionMinutos, trabajoRealizado, horometroCierre, repuestos, fotos: leerFotos(body?.fotos) });
     return NextResponse.json({ ok: true, numero: r.numero });
   } catch (err) {
