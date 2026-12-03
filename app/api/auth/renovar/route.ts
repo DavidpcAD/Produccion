@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { COOKIE_NAME, ponerCookieSesion, sesionSigueValiendo, signToken, verifyToken } from '@/lib/auth';
 import { cargarSesion } from '@/lib/sesiones';
 import { buildSessionPayload } from '@/lib/users';
+import { computeAllowedModules } from '@/lib/permissions';
 import { RENOVAR_DESPUES_DE_S, SEGUNDOS_TOPE } from '@/lib/sesion-duracion';
 
 /**
@@ -53,13 +54,22 @@ export async function POST(req: NextRequest) {
 
   const ahora = Math.floor(Date.now() / 1000);
   const inicio = actual.inicio ?? actual.iat ?? ahora;
-  if (actual.iat && ahora - actual.iat < RENOVAR_DESPUES_DE_S) return sinCambios();
+  const reciente = !!actual.iat && ahora - actual.iat < RENOVAR_DESPUES_DE_S;
   // Llegando al tope ya no se estira: el token que hay vence en el tope justo.
-  if (inicio + SEGUNDOS_TOPE - ahora <= RENOVAR_DESPUES_DE_S) return sinCambios();
+  if (!reciente && inicio + SEGUNDOS_TOPE - ahora <= RENOVAR_DESPUES_DE_S) return sinCambios();
 
   try {
     const base = await cargarSesion(actual.idUsuario, actual.jti, inicio);
     if (!sesionSigueValiendo(actual, base)) return vencida();
+    // Token reciente: solo se vuelve a firmar si le CAMBIARON los módulos. El menú
+    // los lee frescos de la base (getSession), pero el proxy solo ve los del token:
+    // sin esto, a quien le dan un módulo nuevo le sale en el menú y el proxy lo
+    // rebota hasta que pase una hora o vuelva a entrar (caso presupuestista →
+    // pedidos, 2026-12-03). Mantiene el mismo jti e inicio: no estira el tope.
+    if (reciente) {
+      const orden = (m?: string[] | null) => (m ? [...m].sort().join(',') : '');
+      if (orden(computeAllowedModules(base.roles)) === orden(actual.modules)) return sinCambios();
+    }
 
     const payload = await buildSessionPayload(actual.idUsuario);
     if (!payload) return vencida();
