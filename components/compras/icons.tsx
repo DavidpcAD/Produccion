@@ -1,9 +1,10 @@
 // Íconos de la app = íconos del Adelante Design System (react/Icon/Icon.tsx).
-// Todos los paths salen de ICON_PATHS (ds-icon.tsx), rellenos, viewBox 24×24.
+// Todos los paths salen de ICON_PATHS (components/ds/Icon/Icon.tsx, el catálogo
+// único de la app), rellenos, viewBox 24×24.
 // Cada export mapea al ícono del DS más cercano. Los chevrons son la única
 // excepción (el DS no tiene chevron plano) y van en trazo, como afordancia de UI.
 import React from "react";
-import { ICON_PATHS, ALIASES } from "./ds-icon";
+import { ICON_PATHS, ALIASES } from "@/components/ds/Icon/Icon";
 
 type P = { size?: number } & React.SVGProps<SVGSVGElement>;
 
