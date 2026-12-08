@@ -8,6 +8,8 @@ import { Table, Pill, marcarFilaParaVolver, type ColumnaTabla } from "@/componen
 import { Drawer } from "@/components/mantenimiento/local/Drawer";
 import { FilterChips } from "@/components/mantenimiento/local/FilterChips";
 import { EstadoCarga } from "@/components/mantenimiento/local/EstadoCarga";
+import { IconoMaquina } from "@/components/mantenimiento/local/IconoMaquina";
+import { MenuAcciones } from "@/components/mantenimiento/local/MenuAcciones";
 import { Button } from "@/components/mantenimiento/ds/Button/Button";
 import { FormField } from "@/components/mantenimiento/ds/Form/Form";
 import { FormSelect, FormTextarea } from "@/components/mantenimiento/local/FormExtras";
@@ -100,7 +102,7 @@ export default function EquiposPage() {
 
   const filas = useMemo(() => {
     return equipos.filter((eq) => {
-      const coincideTexto = `${eq.codigo} ${eq.nombre} ${eq.marca ?? ""}`.toLowerCase().includes(busqueda.toLowerCase());
+      const coincideTexto = `${eq.codigo} ${eq.nombre} ${eq.marca ?? ""} ${eq.tipo ?? ""}`.toLowerCase().includes(busqueda.toLowerCase());
       const coincideEstado = filtroEstado === "todos" || eq.estado === filtroEstado;
       return coincideTexto && coincideEstado;
     });
@@ -158,14 +160,47 @@ export default function EquiposPage() {
     }
   }
 
-  function verHistorial(eq: Equipo) {
+  // La fila (o tarjeta en el celular) abre la ficha: ahí están checklist, OT,
+  // planes y repuestos. Lo de todos los días (horómetro) queda a mano en la fila
+  // y lo demás en el menú ⋯.
+  function abrirFicha(eq: Equipo, seccion = "") {
     marcarFilaParaVolver("equipos", eq.id);
-    router.push(`/mantenimiento/equipos/${eq.id}`);
+    router.push(`/mantenimiento/equipos/${eq.id}${seccion}`);
+  }
+
+  function abrirLectura(eq: Equipo) {
+    setDrawerLectura(eq.id);
+    setLectura({ horometro: String(eq.horometroActual), nota: "" });
   }
 
   const columnas: ColumnaTabla<Equipo>[] = [
-    { key: "codigo", header: "Código", movil: "titulo" },
-    { key: "nombre", header: "Nombre", movil: "titulo" },
+    {
+      key: "codigo",
+      header: "Equipo",
+      movil: "titulo",
+      sortValue: (eq) => eq.codigo,
+      render: (eq) => (
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--ds-space-3)", minWidth: 220 }}>
+          <div
+            style={{
+              background: "var(--ds-color-gray-100)",
+              borderRadius: "var(--ds-radius-md)",
+              padding: "6px 8px",
+              color: "var(--ds-color-black, #000)",
+              flexShrink: 0,
+            }}
+          >
+            <IconoMaquina tipo={eq.tipo} nombre={eq.nombre} ancho={52} fondo="var(--ds-color-gray-100)" titulo={eq.tipo || undefined} />
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
+            <span style={{ fontWeight: "var(--ds-font-weight-semibold)" }}>{eq.nombre}</span>
+            <span style={{ color: "var(--ds-color-gray-400)", fontSize: "var(--ds-font-size-label)" }}>
+              {[eq.codigo, eq.tipo].filter(Boolean).join(" · ")}
+            </span>
+          </div>
+        </div>
+      ),
+    },
     { key: "placa", header: "Placa", render: (eq) => eq.placa || "—" },
     { key: "horometroActual", header: "Horómetro", render: (eq) => `${eq.horometroActual.toLocaleString("es-CR")} h`, align: "right" },
     { key: "estado", header: "Estado", render: (eq) => <Pill tone={ESTADO_TONO[eq.estado]}>{ESTADO_LABEL[eq.estado]}</Pill>, sortValue: (eq) => eq.estado },
@@ -211,32 +246,20 @@ export default function EquiposPage() {
       header: "",
       sticky: true,
       render: (eq) => (
-        <div style={{ display: "flex", gap: "var(--ds-space-2)" }} onClick={(e) => e.stopPropagation()}>
-          {puedeRegistrarLectura && (
-            <Button
-              ariaLabel="Registrar lectura"
-              layout="icon"
-              size="sm"
-              color="white"
-              icon="info"
-              onClick={() => {
-                setDrawerLectura(eq.id);
-                setLectura({ horometro: String(eq.horometroActual), nota: "" });
-              }}
-            />
-          )}
-          <Button ariaLabel="Ver historial de repuestos" layout="icon" size="sm" color="white" icon="list" onClick={() => verHistorial(eq)} />
-          {puedeEditar && (
-            <Button
-              ariaLabel="Checklist diario"
-              layout="icon"
-              size="sm"
-              color="white"
-              icon="completado"
-              onClick={() => router.push(`/mantenimiento/equipos/${eq.id}#checklist`)}
-            />
-          )}
-          <Button ariaLabel={puedeEditar ? "Editar equipo" : "Ver equipo"} layout="icon" size="sm" color="white" icon={puedeEditar ? "edit" : "info"} onClick={() => abrirEdicion(eq)} />
+        <div
+          style={{ display: "flex", alignItems: "center", gap: "var(--ds-space-2)" }}
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+        >
+          {puedeRegistrarLectura && <Button label="Registrar horómetro" size="sm" color="white" onClick={() => abrirLectura(eq)} />}
+          <MenuAcciones
+            ariaLabel={`Más acciones de ${eq.nombre}`}
+            acciones={[
+              { label: "Abrir ficha", onClick: () => abrirFicha(eq) },
+              ...(puedeEditar ? [{ label: "Checklist del día", onClick: () => abrirFicha(eq, "#checklist") }] : []),
+              { label: puedeEditar ? "Editar datos del equipo" : "Ver datos del equipo", onClick: () => abrirEdicion(eq) },
+            ]}
+          />
         </div>
       )
     }
@@ -255,7 +278,7 @@ export default function EquiposPage() {
         <div style={{ width: 300 }}>
           <SearchBar
             layout="label"
-            placeholder="Buscar por código, nombre o marca"
+            placeholder="Buscar por código, nombre, tipo o marca"
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
             onClose={busqueda ? () => setBusqueda("") : undefined}
@@ -268,7 +291,7 @@ export default function EquiposPage() {
         />
       </div>
 
-      <Table tablaKey="equipos" columns={columnas} rows={filas} getRowKey={(eq) => eq.id} onRowClick={abrirEdicion} emptyMessage="No hay equipos que coincidan con el filtro." />
+      <Table tablaKey="equipos" columns={columnas} rows={filas} getRowKey={(eq) => eq.id} onRowClick={(eq) => abrirFicha(eq)} emptyMessage="No hay equipos que coincidan con el filtro." />
 
       <Drawer
         open={drawerAbierto}
