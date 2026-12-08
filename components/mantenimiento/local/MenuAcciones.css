@@ -1,0 +1,21 @@
+/* Ítems del menú "⋯" (MenuAcciones.tsx). */
+.mnt-menu-accion {
+  all: unset;
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  padding: var(--ds-space-3) var(--ds-space-4);
+  border-radius: var(--ds-radius-sm);
+  font-size: var(--ds-font-size-body);
+  color: var(--ds-color-black, #000);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.mnt-menu-accion:hover,
+.mnt-menu-accion:focus-visible {
+  background: var(--ds-color-gray-100);
+}
+.mnt-menu-accion:focus-visible {
+  outline: 2px solid var(--ds-color-black, #000);
+  outline-offset: -2px;
+}
