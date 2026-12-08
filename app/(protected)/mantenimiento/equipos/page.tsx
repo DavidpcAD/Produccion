@@ -15,6 +15,7 @@ import { Icon, type IconName } from "@/components/mantenimiento/ds/Icon/Icon";
 import { FormField } from "@/components/mantenimiento/ds/Form/Form";
 import { FormFieldSugerencias, FormSelect, FormTextarea } from "@/components/mantenimiento/local/FormExtras";
 import { Modal } from "@/components/mantenimiento/local/Modal";
+import { ResumenChecklist } from "@/components/mantenimiento/local/ResumenChecklist";
 import { SearchBar } from "@/components/mantenimiento/ds/SearchBar/SearchBar";
 import { ESTADOS_EQUIPO } from "@/lib/mantenimiento/mockData";
 import { horasRestantesSimple, kilometrosRestantesSimple, toneRestante, diasHastaProximoMantenimiento, toneFechaProxima } from "@/lib/mantenimiento/planUtils";
@@ -202,6 +203,7 @@ export default function EquiposPage() {
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [form, setForm] = useState<FormularioEquipo>(EQUIPO_VACIO);
   const [pestana, setPestana] = useState<Pestana>("general");
+  const [checklistDe, setChecklistDe] = useState<Equipo | null>(null);
   const idPopup = useId();
   const [lectura, setLectura] = useState({ horometro: "", nota: "" });
 
@@ -373,7 +375,7 @@ export default function EquiposPage() {
             ariaLabel={`Más acciones de ${eq.nombre}`}
             acciones={[
               { label: "Abrir ficha", onClick: () => abrirFicha(eq) },
-              ...(puedeEditar ? [{ label: "Checklist del día", onClick: () => abrirFicha(eq, "#checklist") }] : []),
+              { label: "Resumen del checklist", onClick: () => setChecklistDe(eq) },
               { label: puedeEditar ? "Editar datos del equipo" : "Ver datos del equipo", onClick: () => abrirEdicion(eq) },
             ]}
           />
@@ -550,6 +552,15 @@ export default function EquiposPage() {
           )}
         </fieldset>
       </Modal>
+
+      <ResumenChecklist
+        equipo={checklistDe}
+        onClose={() => setChecklistDe(null)}
+        onAbrirFicha={(eq) => {
+          setChecklistDe(null);
+          abrirFicha(eq);
+        }}
+      />
 
       <Drawer
         open={!!drawerLectura}
