@@ -45,6 +45,24 @@ interface Obra {
    *  Almacenes, dbo.AlmacenClase); solo cuenta marcada Físico. */
   esAlmacenFisico?: boolean | null;
   claseAlmacen?: 'real' | 'virtual' | null;
+  /** Fila de BODEGA: almacén físico de BC que NO es proyecto (ALM-GRAL, ALM-FAB…).
+   *  No está en dbo.Obra: no tiene detalle ni se edita como obra. */
+  esBodega?: boolean;
+}
+
+interface Bodega { codigo: string; nombre: string; centroCosto: string | null }
+
+/** Una bodega con forma de fila de la tabla (lo de obra va vacío). */
+function filaBodega(b: Bodega): Obra {
+  return {
+    idObra: 0, numeroObra: b.codigo, nombreMostrado: b.nombre, descripcion: null,
+    centroCosto: b.centroCosto, areaCosteo: null, tipoObra: null, tipoObraEfectivo: null,
+    proyectoPadre: null, idProyecto: null, proyectoNombre: null, proyectoProductivo: null,
+    gerenteProyecto: null, idEncargado: null, ubicacion: null, estado: null,
+    fechaInicio: null, fechaFin: null, areaProrrateadaM2: null,
+    precioNormalMaquinaria: null, precioConcretoMaquinaria: null, origenPrincipal: null,
+    esBC: true, esProcore: false, esAlmacenFisico: true, claseAlmacen: 'real', esBodega: true,
+  };
 }
 
 const EMPTY: Record<string, string | boolean> = {
@@ -94,13 +112,32 @@ export default function ObrasPage() {
 
   const isAdmin = !!session && session.nivelAdmin >= 2;
 
-  // Filtro por proyecto productivo (pertenece a Producción). Se filtra en cliente
-  // sobre las obras ya cargadas (la lista trae proyectoProductivo por obra).
-  const [filtroProd, setFiltroProd] = useState<'todas' | 'produccion'>('todas');
+  // Bodegas: almacenes físicos de BC que no son proyecto. Vienen aparte (piden a
+  // BC) para que la lista de obras no espere por ellas.
+  const [bodegas, setBodegas] = useState<Bodega[]>([]);
+
+  // Obras + bodegas en una sola lista. Cada bodega entra antes de la primera obra
+  // que va después por código, sin reordenar las obras (vienen ordenadas por SQL).
+  const filas = useMemo(() => {
+    if (bodegas.length === 0) return obras;
+    const out = [...obras];
+    for (const b of bodegas) {
+      const i = out.findIndex(o => o.numeroObra.localeCompare(b.codigo, undefined, { numeric: true }) > 0);
+      out.splice(i === -1 ? out.length : i, 0, filaBodega(b));
+    }
+    return out;
+  }, [obras, bodegas]);
+
+  // Filtro: Producción = obras de proyecto productivo; Bodegas = todo almacén
+  // físico (las bodegas y las obras marcadas Almacén físico). Se filtra en cliente.
+  const [filtroProd, setFiltroProd] = useState<'todas' | 'produccion' | 'bodegas'>('todas');
   const obrasVisibles = useMemo(
-    () => (filtroProd === 'produccion' ? obras.filter(o => o.proyectoProductivo) : obras),
-    [obras, filtroProd],
+    () => filtroProd === 'produccion' ? filas.filter(o => o.proyectoProductivo)
+      : filtroProd === 'bodegas' ? filas.filter(o => o.esBodega || o.esAlmacenFisico)
+      : filas,
+    [filas, filtroProd],
   );
+  const nBodegas = useMemo(() => obrasVisibles.filter(o => o.esBodega).length, [obrasVisibles]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -121,6 +158,8 @@ export default function ObrasPage() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+  // Si BC no responde, la lista queda solo con obras (no se avisa: las obras sí cargaron).
+  useEffect(() => { fetch('/api/obras/bodegas').then(r => r.ok ? r.json() : { bodegas: [] }).then(d => setBodegas(d.bodegas ?? [])).catch(() => {}); }, []);
   useEffect(() => { fetch('/api/proyectos').then(r => r.json()).then(d => setProyectos(d.data ?? [])).catch(() => {}); }, []);
   useEffect(() => { fetch('/api/tipos-obra').then(r => r.json()).then(d => setTiposObra(d.tipos ?? [])).catch(() => {}); }, []);
 
@@ -280,11 +319,13 @@ export default function ObrasPage() {
       meta: {
         label: 'Clase',
         noFilter: true,
-        exportValue: (o) => (o.esAlmacenFisico ? 'Almacén físico' : 'Obra'),
+        exportValue: (o) => (o.esBodega ? 'Bodega' : o.esAlmacenFisico ? 'Almacén físico' : 'Obra'),
       },
-      cell: ({ row }) => row.original.esAlmacenFisico
-        ? <Badge variant="green" dot>Almacén físico</Badge>
-        : <Badge variant="gray">Obra</Badge>,
+      cell: ({ row }) => row.original.esBodega
+        ? <span title="Almacén físico de Business Central que no es proyecto. Se marca en Business Central → Almacenes."><Badge variant="black" dot>Bodega</Badge></span>
+        : row.original.esAlmacenFisico
+          ? <Badge variant="green" dot>Almacén físico</Badge>
+          : <Badge variant="gray">Obra</Badge>,
     }),
     col.accessor('proyectoNombre', {
       header: 'Proyecto', meta: { label: 'Proyecto' },
@@ -303,7 +344,7 @@ export default function ObrasPage() {
     }),
     ...(isAdmin ? [col.display({
       id: 'acciones', header: '', meta: { label: 'Acciones' },
-      cell: ({ row }) => { const o = row.original; return (
+      cell: ({ row }) => { const o = row.original; return o.esBodega ? null : (
         <div className="flex items-center gap-2 justify-end">
           <button onClick={e => { e.stopPropagation(); openEdit(o); }} className="text-ds-gray-400 hover:text-ds-ink" title="Editar"><Icon name="edit" size="sm" color="currentColor" /></button>
         </div>
@@ -340,11 +381,12 @@ export default function ObrasPage() {
 
   return (
     <PageShell>
-      <PageHeader title="Obras" subtitle={loading ? 'Cargando…' : `${obrasVisibles.length} obras${filtroProd === 'produccion' ? ' de Producción' : ''}`}
+      <PageHeader title="Obras" subtitle={loading ? 'Cargando…'
+          : `${obrasVisibles.length - nBodegas} ${obrasVisibles.length - nBodegas === 1 ? 'obra' : 'obras'}${filtroProd === 'produccion' ? ' de Producción' : ''}${nBodegas ? ` · ${nBodegas} ${nBodegas === 1 ? 'bodega' : 'bodegas'}` : ''}`}
         actions={
           <div className="flex items-center gap-2 flex-wrap">
             <div className="inline-flex rounded-ds border border-ds-gray-200 p-0.5 bg-ds-surface">
-              {([['Todas', 'todas'], ['Producción', 'produccion']] as const).map(([label, val]) => (
+              {([['Todas', 'todas'], ['Producción', 'produccion'], ['Bodegas', 'bodegas']] as const).map(([label, val]) => (
                 <button key={val} onClick={() => setFiltroProd(val)}
                   className={'px-3 py-1.5 rounded-ds text-sm font-semibold transition ' + (filtroProd === val ? 'bg-black text-white' : 'text-ds-gray-500 hover:text-ds-ink')}>
                   {label}
@@ -359,7 +401,7 @@ export default function ObrasPage() {
         columns={columns}
         data={obrasVisibles}
         loading={loading}
-        onRowClick={o => router.push(`/obras/${o.idObra}`)}
+        onRowClick={o => { if (!o.esBodega) router.push(`/obras/${o.idObra}`); }}
         searchPlaceholder="Buscar por número, nombre o centro de costo…"
         exportFilename="obras"
         emptyMessage="Sin obras"
