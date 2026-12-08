@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useAppStore } from "@/lib/mantenimiento/store";
 import { useToast } from "@/components/mantenimiento/local/Toast";
@@ -11,8 +11,10 @@ import { EstadoCarga } from "@/components/mantenimiento/local/EstadoCarga";
 import { IconoMaquina } from "@/components/mantenimiento/local/IconoMaquina";
 import { MenuAcciones } from "@/components/mantenimiento/local/MenuAcciones";
 import { Button } from "@/components/mantenimiento/ds/Button/Button";
+import { Icon, type IconName } from "@/components/mantenimiento/ds/Icon/Icon";
 import { FormField } from "@/components/mantenimiento/ds/Form/Form";
-import { FormSelect, FormTextarea } from "@/components/mantenimiento/local/FormExtras";
+import { FormFieldSugerencias, FormSelect, FormTextarea } from "@/components/mantenimiento/local/FormExtras";
+import { Modal } from "@/components/mantenimiento/local/Modal";
 import { SearchBar } from "@/components/mantenimiento/ds/SearchBar/SearchBar";
 import { ESTADOS_EQUIPO } from "@/lib/mantenimiento/mockData";
 import { horasRestantesSimple, kilometrosRestantesSimple, toneRestante, diasHastaProximoMantenimiento, toneFechaProxima } from "@/lib/mantenimiento/planUtils";
@@ -83,6 +85,107 @@ const EQUIPO_VACIO: FormularioEquipo = {
 
 const OPCIONES_COMBUSTIBLE = ["Diesel", "Gasolina", "Eléctrico", "N/A"];
 
+// Sugerencias para "Tipo": cada una calza con un dibujo de IconoMaquina (formaDe
+// busca por palabra clave). Se suman los tipos que ya existen en la base para
+// que se escriban siempre igual; igual se puede escribir otro.
+const TIPOS_BASE = [
+  "Excavadora",
+  "Retroexcavadora",
+  "Camión",
+  "Telehandler",
+  "Grúa",
+  "Bomba de concreto",
+  "Buseta",
+  "Pick up",
+  "Automóvil",
+  "Compactadora",
+  "Montacargas",
+  "Hormigonera",
+  "Tractor",
+  "Cuadraciclo",
+];
+
+type Pestana = "general" | "mantenimiento" | "ficha" | "notas";
+const PESTANAS: { id: Pestana; label: string; icon: IconName }[] = [
+  { id: "general", label: "General", icon: "info" },
+  { id: "mantenimiento", label: "Uso y mantenimiento", icon: "calculator" },
+  { id: "ficha", label: "Ficha técnica", icon: "filter" },
+  { id: "notas", label: "Notas", icon: "edit" },
+];
+
+/** Pestañas del popup de equipo: píldoras con ícono, la activa en negro. En el
+ *  celular la fila se desliza de lado. Flechas ← → cambian de pestaña. */
+function PestanasEquipo({ activa, onChange, idBase }: { activa: Pestana; onChange: (p: Pestana) => void; idBase: string }) {
+  return (
+    <div
+      role="tablist"
+      aria-label="Secciones del equipo"
+      style={{ display: "flex", gap: "var(--ds-space-2)", overflowX: "auto", paddingBottom: 2 }}
+      onKeyDown={(e) => {
+        if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+        const i = PESTANAS.findIndex((p) => p.id === activa);
+        const sig = PESTANAS[(i + (e.key === "ArrowRight" ? 1 : -1) + PESTANAS.length) % PESTANAS.length];
+        onChange(sig.id);
+        document.getElementById(`${idBase}-tab-${sig.id}`)?.focus();
+      }}
+    >
+      {PESTANAS.map((p) => {
+        const sel = p.id === activa;
+        return (
+          <button
+            key={p.id}
+            id={`${idBase}-tab-${p.id}`}
+            type="button"
+            role="tab"
+            aria-selected={sel}
+            aria-controls={`${idBase}-panel`}
+            tabIndex={sel ? 0 : -1}
+            onClick={() => onChange(p.id)}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "var(--ds-space-2)",
+              height: 40,
+              padding: "0 16px",
+              border: "none",
+              borderRadius: 999,
+              whiteSpace: "nowrap",
+              cursor: "pointer",
+              fontFamily: "inherit",
+              fontSize: "var(--ds-font-size-body)",
+              fontWeight: "var(--ds-font-weight-semibold)",
+              background: sel ? "var(--ds-color-black)" : "var(--ds-color-gray-100)",
+              color: sel ? "var(--ds-color-white)" : "var(--ds-color-black)",
+              transition: "background 120ms ease, color 120ms ease",
+            }}
+          >
+            <Icon name={p.icon} size="sm" color={sel ? "var(--ds-color-white)" : "var(--ds-color-black)"} />
+            {p.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Campos del popup en grilla: 4 columnas en computadora, menos a medida que
+ *  se angosta, 1 en el celular. */
+function SeccionForm({ unaColumna, children }: { unaColumna?: boolean; children: ReactNode }) {
+  return (
+    <div
+      className="mnt-form-grid"
+      style={{
+        display: "grid",
+        gridTemplateColumns: unaColumna ? "1fr" : "repeat(auto-fill, minmax(min(100%, 220px), 1fr))",
+        gap: "var(--ds-space-4)",
+        alignItems: "start",
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
 export default function EquiposPage() {
   const { equipos, guardarEquipo, registrarLectura, cargando, errorCarga, usuario } = useAppStore();
   const toast = useToast();
@@ -98,7 +201,18 @@ export default function EquiposPage() {
   const [drawerLectura, setDrawerLectura] = useState<string | null>(null);
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [form, setForm] = useState<FormularioEquipo>(EQUIPO_VACIO);
+  const [pestana, setPestana] = useState<Pestana>("general");
+  const idPopup = useId();
   const [lectura, setLectura] = useState({ horometro: "", nota: "" });
+
+  const sugerenciasTipo = useMemo(() => {
+    const vistos = new Map<string, string>();
+    for (const t of [...TIPOS_BASE, ...equipos.map((e) => e.tipo ?? "")]) {
+      const limpio = t.trim();
+      if (limpio && !vistos.has(limpio.toLowerCase())) vistos.set(limpio.toLowerCase(), limpio);
+    }
+    return [...vistos.values()].sort((a, b) => a.localeCompare(b, "es"));
+  }, [equipos]);
 
   const filas = useMemo(() => {
     return equipos.filter((eq) => {
@@ -111,17 +225,20 @@ export default function EquiposPage() {
   function abrirNuevo() {
     setEditandoId(null);
     setForm(EQUIPO_VACIO);
+    setPestana("general");
     setDrawerAbierto(true);
   }
 
   function abrirEdicion(eq: Equipo) {
     setEditandoId(eq.id);
     setForm({ ...EQUIPO_VACIO, ...eq, anio: eq.anio == null ? "" : String(eq.anio) } as unknown as FormularioEquipo);
+    setPestana("general");
     setDrawerAbierto(true);
   }
 
   async function guardar() {
     if (!form.codigo || !form.nombre) {
+      setPestana("general");
       toast.error("Código y nombre son obligatorios.");
       return;
     }
@@ -293,129 +410,146 @@ export default function EquiposPage() {
 
       <Table tablaKey="equipos" columns={columnas} rows={filas} getRowKey={(eq) => eq.id} onRowClick={(eq) => abrirFicha(eq)} emptyMessage="No hay equipos que coincidan con el filtro." />
 
-      <Drawer
+      <Modal
         open={drawerAbierto}
         onClose={() => setDrawerAbierto(false)}
         title={editandoId ? (puedeEditar ? "Editar equipo" : "Ver equipo") : "Nuevo equipo"}
-        subtitle={!puedeEditar ? "Tu rol solo puede consultar esta ficha." : undefined}
-        footer={puedeEditar ? <Button label="Guardar" color="green" onClick={guardar} /> : undefined}
+        maxWidth={1080}
+        pantallaCompletaMovil
+        header={
+          <div style={{ display: "flex", flexDirection: "column", gap: "var(--ds-space-4)", minWidth: 0 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "var(--ds-space-4)", minWidth: 0 }}>
+              <div style={{ background: "var(--ds-color-gray-100)", borderRadius: "var(--ds-radius-lg)", padding: "10px 14px", flexShrink: 0 }}>
+                <IconoMaquina tipo={form.tipo} nombre={form.nombre} ancho={96} fondo="var(--ds-color-gray-100)" />
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: "var(--ds-space-1)", minWidth: 0 }}>
+                <span style={{ fontSize: "var(--ds-font-size-subtitle)", fontWeight: "var(--ds-font-weight-semibold)", overflowWrap: "anywhere" }}>
+                  {form.nombre || (editandoId ? "Equipo sin nombre" : "Nuevo equipo")}
+                </span>
+                <div style={{ display: "flex", alignItems: "center", gap: "var(--ds-space-2)", flexWrap: "wrap", color: "var(--ds-color-gray-400)" }}>
+                  {[form.codigo, form.tipo].filter(Boolean).join(" · ") || "Completá código y tipo"}
+                  <Pill tone={ESTADO_TONO[form.estado]}>{ESTADO_LABEL[form.estado]}</Pill>
+                </div>
+                {!puedeEditar && <span style={{ color: "var(--ds-color-gray-400)", fontSize: "var(--ds-font-size-label)" }}>Tu rol solo puede consultar esta ficha.</span>}
+              </div>
+            </div>
+            <PestanasEquipo activa={pestana} onChange={setPestana} idBase={idPopup} />
+          </div>
+        }
+        footer={
+          puedeEditar ? (
+            <>
+              <Button label="Cancelar" color="white" onClick={() => setDrawerAbierto(false)} />
+              <Button label="Guardar" color="green" onClick={guardar} />
+            </>
+          ) : (
+            <Button label="Cerrar" color="white" onClick={() => setDrawerAbierto(false)} />
+          )
+        }
       >
-        <fieldset disabled={!puedeEditar} style={{ border: "none", margin: 0, padding: 0 }}>
-        <div style={{ display: "flex", flexDirection: "column", gap: "var(--ds-space-4)" }}>
-          <FormField label="Código" value={form.codigo} onChange={(e) => setForm({ ...form, codigo: e.target.value })} />
-          <FormField label="Nombre" value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} />
-          <FormField label="Tipo" value={form.tipo ?? ""} onChange={(e) => setForm({ ...form, tipo: e.target.value })} />
-          <FormField label="Marca" value={form.marca ?? ""} onChange={(e) => setForm({ ...form, marca: e.target.value })} />
-          <FormField label="Modelo" value={form.modelo ?? ""} onChange={(e) => setForm({ ...form, modelo: e.target.value })} />
-          <FormField label="Año" type="number" value={String(form.anio ?? "")} onChange={(e) => setForm({ ...form, anio: e.target.value })} />
-          <FormField
-            label="N° de serie"
-            value={form.numeroSerie ?? ""}
-            onChange={(e) => setForm({ ...form, numeroSerie: e.target.value })}
-            state={estadoCampo(puedeEditarCampoEquipo(rol, "numeroSerie"))}
-            helperText={!puedeEditarCampoEquipo(rol, "numeroSerie") && puedeEditar ? "Solo el administrador puede corregir este dato." : undefined}
-          />
-          <FormField
-            label="Placa"
-            value={form.placa ?? ""}
-            onChange={(e) => setForm({ ...form, placa: e.target.value })}
-            state={estadoCampo(puedeEditarCampoEquipo(rol, "placa"))}
-            helperText={!puedeEditarCampoEquipo(rol, "placa") && puedeEditar ? "Solo el administrador puede corregir este dato." : undefined}
-          />
-          <FormField
-            label="Revisión técnica"
-            placeholder="ej. oct-26"
-            value={form.revisionTecnica ?? ""}
-            onChange={(e) => setForm({ ...form, revisionTecnica: e.target.value })}
-            state={estadoCampo(puedeEditarCampoEquipo(rol, "revisionTecnica"))}
-            helperText={!puedeEditarCampoEquipo(rol, "revisionTecnica") && puedeEditar ? "Solo el administrador puede corregir este dato." : undefined}
-          />
-          <FormField
-            label="Fecha de ingreso a la compañía"
-            placeholder="ej. 2023 o jul-2027"
-            value={form.fechaIngreso ?? ""}
-            onChange={(e) => setForm({ ...form, fechaIngreso: e.target.value })}
-          />
-          <FormField label="Kilometraje" type="number" value={String(form.kilometraje ?? "")} onChange={(e) => setForm({ ...form, kilometraje: e.target.value })} />
-          <FormSelect
-            label="Combustible"
-            value={form.combustible ?? ""}
-            onChange={(e) => setForm({ ...form, combustible: e.target.value })}
-            placeholder="Sin especificar"
-            options={OPCIONES_COMBUSTIBLE.map((c) => ({ value: c, label: c }))}
-          />
-          <FormField
-            label="Modelo filtro de aceite"
-            placeholder="ej. HY379006097A"
-            value={form.filtroAceite ?? ""}
-            onChange={(e) => setForm({ ...form, filtroAceite: e.target.value })}
-          />
-          <FormField
-            label="Modelo filtro de diésel"
-            placeholder="ej. HY349004017"
-            value={form.filtroDiesel ?? ""}
-            onChange={(e) => setForm({ ...form, filtroDiesel: e.target.value })}
-          />
-          <FormField
-            label="Modelo filtro de aire acondicionado"
-            placeholder="ej. H906244500"
-            value={form.filtroAireAcondicionado ?? ""}
-            onChange={(e) => setForm({ ...form, filtroAireAcondicionado: e.target.value })}
-          />
-          <FormField
-            label="Llantas delanteras"
-            placeholder="ej. 385/65R22.5"
-            value={form.llantasDelanteras ?? ""}
-            onChange={(e) => setForm({ ...form, llantasDelanteras: e.target.value })}
-          />
-          <FormField
-            label="Llantas traseras"
-            placeholder="ej. 315/80R22.5"
-            value={form.llantasTraseras ?? ""}
-            onChange={(e) => setForm({ ...form, llantasTraseras: e.target.value })}
-          />
-          <FormField
-            label="Cilindraje"
-            placeholder="ej. 2.2L / 4400cc / 112 hp"
-            value={form.cilindraje ?? ""}
-            onChange={(e) => setForm({ ...form, cilindraje: e.target.value })}
-          />
-          <FormField
-            label="Fecha del último mantenimiento"
-            placeholder="ej. 2026-09-15"
-            value={form.ultimaFechaMantenimiento ?? ""}
-            onChange={(e) => setForm({ ...form, ultimaFechaMantenimiento: e.target.value })}
-          />
-          <FormField
-            label="Fecha del próximo mantenimiento"
-            placeholder="ej. 2026-12-15"
-            value={form.proximaFechaMantenimiento ?? ""}
-            onChange={(e) => setForm({ ...form, proximaFechaMantenimiento: e.target.value })}
-          />
-          <FormField label="Horómetro actual" type="number" value={String(form.horometroActual)} onChange={(e) => setForm({ ...form, horometroActual: e.target.value })} />
-          <FormSelect
-            label="Estado"
-            value={form.estado}
-            onChange={(e) => setForm({ ...form, estado: e.target.value as EstadoEquipo })}
-            options={ESTADOS_EQUIPO.map((e) => ({ value: e, label: ESTADO_LABEL[e] }))}
-          />
-          <FormField label="Ubicación" value={form.ubicacion ?? ""} onChange={(e) => setForm({ ...form, ubicacion: e.target.value })} />
-          <FormField
-            label="Intervalo preventivo por horas (equipo con horómetro)"
-            type="number"
-            value={String(form.intervaloHorasPreventivo)}
-            onChange={(e) => setForm({ ...form, intervaloHorasPreventivo: e.target.value })}
-          />
-          <FormField
-            label="Intervalo preventivo por kilometraje (vehículos de carretera)"
-            type="number"
-            value={String(form.intervaloKilometrajePreventivo ?? "")}
-            onChange={(e) => setForm({ ...form, intervaloKilometrajePreventivo: e.target.value })}
-          />
-          <FormTextarea label="Notas" value={form.notas ?? ""} onChange={(e) => setForm({ ...form, notas: e.target.value })} />
-        </div>
+        <fieldset
+          id={`${idPopup}-panel`}
+          role="tabpanel"
+          aria-labelledby={`${idPopup}-tab-${pestana}`}
+          disabled={!puedeEditar}
+          style={{ border: "none", margin: 0, padding: 0, minHeight: 280 }}
+        >
+          {pestana === "general" && (
+            <SeccionForm>
+              <FormField label="Código" value={form.codigo} onChange={(e) => setForm({ ...form, codigo: e.target.value })} />
+              <FormField label="Nombre" value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} />
+              <FormFieldSugerencias
+                label="Tipo"
+                value={form.tipo ?? ""}
+                onChange={(e) => setForm({ ...form, tipo: e.target.value })}
+                sugerencias={sugerenciasTipo}
+                placeholder="Elegí o escribí"
+                helperText="Define el dibujo de la máquina."
+              />
+              <FormSelect
+                label="Estado"
+                value={form.estado}
+                onChange={(e) => setForm({ ...form, estado: e.target.value as EstadoEquipo })}
+                options={ESTADOS_EQUIPO.map((e) => ({ value: e, label: ESTADO_LABEL[e] }))}
+              />
+              <FormField label="Marca" value={form.marca ?? ""} onChange={(e) => setForm({ ...form, marca: e.target.value })} />
+              <FormField label="Modelo" value={form.modelo ?? ""} onChange={(e) => setForm({ ...form, modelo: e.target.value })} />
+              <FormField label="Año" type="number" value={String(form.anio ?? "")} onChange={(e) => setForm({ ...form, anio: e.target.value })} />
+              <FormField
+                label="N° de serie"
+                value={form.numeroSerie ?? ""}
+                onChange={(e) => setForm({ ...form, numeroSerie: e.target.value })}
+                state={estadoCampo(puedeEditarCampoEquipo(rol, "numeroSerie"))}
+                helperText={!puedeEditarCampoEquipo(rol, "numeroSerie") && puedeEditar ? "Solo el administrador puede corregir este dato." : undefined}
+              />
+              <FormField
+                label="Placa"
+                value={form.placa ?? ""}
+                onChange={(e) => setForm({ ...form, placa: e.target.value })}
+                state={estadoCampo(puedeEditarCampoEquipo(rol, "placa"))}
+                helperText={!puedeEditarCampoEquipo(rol, "placa") && puedeEditar ? "Solo el administrador puede corregir este dato." : undefined}
+              />
+              <FormField label="Ubicación" value={form.ubicacion ?? ""} onChange={(e) => setForm({ ...form, ubicacion: e.target.value })} />
+            </SeccionForm>
+          )}
+
+          {pestana === "mantenimiento" && (
+            <SeccionForm>
+              <FormField label="Horómetro actual" type="number" value={String(form.horometroActual)} onChange={(e) => setForm({ ...form, horometroActual: e.target.value })} />
+              <FormField label="Kilometraje" type="number" value={String(form.kilometraje ?? "")} onChange={(e) => setForm({ ...form, kilometraje: e.target.value })} />
+              <FormField
+                label="Preventivo cada (horas)"
+                type="number"
+                helperText="Equipos con horómetro."
+                value={String(form.intervaloHorasPreventivo)}
+                onChange={(e) => setForm({ ...form, intervaloHorasPreventivo: e.target.value })}
+              />
+              <FormField
+                label="Preventivo cada (km)"
+                type="number"
+                helperText="Vehículos de carretera."
+                value={String(form.intervaloKilometrajePreventivo ?? "")}
+                onChange={(e) => setForm({ ...form, intervaloKilometrajePreventivo: e.target.value })}
+              />
+              <FormField label="Último mantenimiento" placeholder="ej. 2026-09-15" value={form.ultimaFechaMantenimiento ?? ""} onChange={(e) => setForm({ ...form, ultimaFechaMantenimiento: e.target.value })} />
+              <FormField label="Próximo mantenimiento" placeholder="ej. 2026-12-15" value={form.proximaFechaMantenimiento ?? ""} onChange={(e) => setForm({ ...form, proximaFechaMantenimiento: e.target.value })} />
+              <FormField
+                label="Revisión técnica"
+                placeholder="ej. oct-26"
+                value={form.revisionTecnica ?? ""}
+                onChange={(e) => setForm({ ...form, revisionTecnica: e.target.value })}
+                state={estadoCampo(puedeEditarCampoEquipo(rol, "revisionTecnica"))}
+                helperText={!puedeEditarCampoEquipo(rol, "revisionTecnica") && puedeEditar ? "Solo el administrador puede corregir este dato." : undefined}
+              />
+              <FormField label="Ingreso a la compañía" placeholder="ej. 2023 o jul-2027" value={form.fechaIngreso ?? ""} onChange={(e) => setForm({ ...form, fechaIngreso: e.target.value })} />
+            </SeccionForm>
+          )}
+
+          {pestana === "ficha" && (
+            <SeccionForm>
+              <FormSelect
+                label="Combustible"
+                value={form.combustible ?? ""}
+                onChange={(e) => setForm({ ...form, combustible: e.target.value })}
+                placeholder="Sin especificar"
+                options={OPCIONES_COMBUSTIBLE.map((c) => ({ value: c, label: c }))}
+              />
+              <FormField label="Cilindraje" placeholder="ej. 2.2L / 4400cc / 112 hp" value={form.cilindraje ?? ""} onChange={(e) => setForm({ ...form, cilindraje: e.target.value })} />
+              <FormField label="Filtro de aceite" placeholder="ej. HY379006097A" value={form.filtroAceite ?? ""} onChange={(e) => setForm({ ...form, filtroAceite: e.target.value })} />
+              <FormField label="Filtro de diésel" placeholder="ej. HY349004017" value={form.filtroDiesel ?? ""} onChange={(e) => setForm({ ...form, filtroDiesel: e.target.value })} />
+              <FormField label="Filtro de aire acondicionado" placeholder="ej. H906244500" value={form.filtroAireAcondicionado ?? ""} onChange={(e) => setForm({ ...form, filtroAireAcondicionado: e.target.value })} />
+              <FormField label="Llantas delanteras" placeholder="ej. 385/65R22.5" value={form.llantasDelanteras ?? ""} onChange={(e) => setForm({ ...form, llantasDelanteras: e.target.value })} />
+              <FormField label="Llantas traseras" placeholder="ej. 315/80R22.5" value={form.llantasTraseras ?? ""} onChange={(e) => setForm({ ...form, llantasTraseras: e.target.value })} />
+            </SeccionForm>
+          )}
+
+          {pestana === "notas" && (
+            <SeccionForm unaColumna>
+              <FormTextarea label="Notas" rows={8} value={form.notas ?? ""} onChange={(e) => setForm({ ...form, notas: e.target.value })} />
+            </SeccionForm>
+          )}
         </fieldset>
-      </Drawer>
+      </Modal>
 
       <Drawer
         open={!!drawerLectura}
