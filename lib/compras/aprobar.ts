@@ -4,7 +4,7 @@
 // rechaza las líneas, la orden queda como estaba (pendiente) y se devuelve el
 // motivo real, para que el estado en SQL/UI nunca mienta respecto a BC.
 import type { Orden } from "./types";
-import { ALMACEN_GENERAL, almacenVigente, numeroOrden, ordenLineasSinObra } from "./helpers";
+import { ALMACEN_GENERAL, almacenVigente, numeroOrden, ordenLineasSinObra } from "./helpers.ts";
 
 // El retorno (`bcAviso`) existe para los estados que el PATCH sincroniza con BC
 // (enviar a aprobación / reabrir); acá no aplica — "lanzado" lo maneja este archivo

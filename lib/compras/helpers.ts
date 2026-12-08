@@ -1,6 +1,6 @@
 import type { Articulo, Movimiento, Orden, OrdenLinea, Pedido, PedidoLinea, Prioridad, Recepcion, Role, TipoSolicitud } from "./types";
 import type { EstadoBcOrden } from "./api";
-import { almacenQuePide, almacenesQueRecibe } from "../permissions";
+import { almacenQuePide, almacenesQueRecibe } from "../permissions.ts";
 
 // Almacén de inventario por defecto (el General). El pedido puede elegir OTRO
 // almacén real (Agregados, Herramienta, Maquinaria…): eso viaja en `almacen` de la

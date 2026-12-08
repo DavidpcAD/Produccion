@@ -592,10 +592,15 @@ export async function bcFichaProducto(numero: string): Promise<FichaProductoBc |
   return it ? aFicha(it) : null;
 }
 
-/** BC rechazó el guardado porque alguien cambió el artículo después de abrirlo. */
+/** BC rechazó el guardado porque alguien cambió el artículo después de abrirlo.
+ *  El campo va declarado aparte y no como `constructor(public actual…)`: las
+ *  pruebas corren en Node quitando solo los tipos, esa forma Node no la sabe
+ *  quitar, y freno-lanzamiento.test.ts carga este archivo para mockearlo. */
 export class ProductoCambiadoEnBc extends Error {
-  constructor(public actual: FichaProductoBc | null) {
+  actual: FichaProductoBc | null;
+  constructor(actual: FichaProductoBc | null) {
     super("Este producto cambió en Business Central mientras lo tenías abierto. Te cargamos lo que hay ahora en BC: revisalo y volvé a guardar.");
+    this.actual = actual;
   }
 }
 
