@@ -6,7 +6,7 @@
 // ds-form-field__label, ds-form-field__input) para que visualmente sean
 // indistinguibles, sin inventar tokens nuevos.
 
-import type { ChangeEvent } from "react";
+import { useId, type ChangeEvent } from "react";
 
 export interface OpcionSelect {
   value: string;
@@ -80,6 +80,49 @@ export function FormTextarea({
           placeholder={placeholder}
         />
       </div>
+    </div>
+  );
+}
+
+/** Texto libre con sugerencias (<datalist>): se puede elegir una o escribir otra cosa. */
+export function FormFieldSugerencias({
+  label,
+  value,
+  onChange,
+  sugerencias,
+  placeholder,
+  helperText
+}: {
+  label: string;
+  value: string;
+  onChange: (e: ChangeEvent<HTMLInputElement>) => void;
+  sugerencias: string[];
+  placeholder?: string;
+  helperText?: string;
+}) {
+  const id = useId();
+  return (
+    <div className="ds-form-field ds-form-field--standard" style={{ width: "100%" }}>
+      <label className="ds-form-field__label" htmlFor={`${id}-input`}>
+        {label}
+      </label>
+      <div className="ds-form-field__input-wrap">
+        <input
+          id={`${id}-input`}
+          className="ds-form-field__input"
+          list={`${id}-lista`}
+          autoComplete="off"
+          value={value}
+          onChange={onChange}
+          placeholder={placeholder}
+        />
+        <datalist id={`${id}-lista`}>
+          {sugerencias.map((s) => (
+            <option key={s} value={s} />
+          ))}
+        </datalist>
+      </div>
+      {helperText && <span className="ds-form-field__helper">{helperText}</span>}
     </div>
   );
 }

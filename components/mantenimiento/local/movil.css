@@ -133,3 +133,18 @@
   .mnt-insp-guardar > :last-child button,
   .mnt-insp-guardar > button { width: 100%; }
 }
+
+/* ── Modal a pantalla completa (Modal pantallaCompletaMovil) ── */
+@media (max-width: 640px) {
+  .mnt-modal-fondo--completa { padding: 0 !important; }
+  .mnt-modal-fondo--completa > .modal {
+    max-width: none !important;
+    max-height: none !important;
+    height: 100%;
+    border-radius: 0 !important;
+  }
+}
+
+/* ── Formularios en grilla (SeccionForm de Equipos) ──
+   .ds-form-field trae width: 370px fijo; en la grilla cada campo ocupa su columna. */
+.mnt-form-grid > .ds-form-field { width: 100% !important; min-width: 0; }
