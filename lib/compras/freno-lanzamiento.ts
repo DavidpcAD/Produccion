@@ -19,8 +19,8 @@
 //      consulta que falló sería peor que el problema, y si BC está caído el release
 //      tampoco va a entrar: el error sale por su propio camino.
 //      Se frena SOLO cuando BC contestó y dijo otro proveedor.
-import { getOrden } from "./repo";
-import { bcEstadoPedido } from "./bc";
+import { getOrden } from "./repo.ts";
+import { bcEstadoPedido } from "./bc.ts";
 
 // Interruptor de emergencia: BC_FRENO_PROVEEDOR=0 en Azure lo apaga sin desplegar,
 // igual que el freno equivalente de la app de compras.
