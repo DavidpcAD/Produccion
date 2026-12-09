@@ -9,6 +9,7 @@ import { odataStr } from "@/lib/odata";
 import { fetchConReloj, MS_LIMITE_BC } from "../bc-timeout";
 import { TIPO_BC, type CambiosProducto, type FichaProductoBc, type NuevoProducto, type OpcionesProducto, type ProductoBc } from "@/lib/bc/productos";
 import { ivaBcDeLinea, tipoLineaBc, tipoPosteable, type BcLineasPedido, type LineaBc } from "./freno-registro";
+import { llevaProyectoEnBc } from "./proyecto-en-bc";
 
 type TokenCache = { token: string; exp: number };
 let tokenCache: TokenCache | null = null;
@@ -149,6 +150,8 @@ async function listAll(group: string, entity: string): Promise<any[]> {
 // inventariable) y los buscadores muestran los tres; el tipo se usa para etiquetar
 // y para no ponerle almacén a lo que en BC no lo lleva (ver bcCrearPedido).
 export type BcItemTipo = "inventario" | "servicio" | "no-inventario";
+
+// Proyecto + Tarea solo en el servicio: ver lib/compras/proyecto-en-bc.ts.
 export type BcItem = { id: string; code: string; descripcion: string; unidad: string; unidadCompra?: string; tipo: BcItemTipo; lastDirectCost?: number; categoria?: string; reorderPoint?: number; safetyStock?: number; reorderQty?: number };
 // bloqueada = la OBRA está bloqueada en BC (Job.Blocked = "All"). Ojo: NO es lo mismo
 // que Job.Status ("Open"): una obra puede estar Open y bloqueada a la vez, y es lo que
@@ -1994,7 +1997,15 @@ export async function bcCompletarProyectoTarea(
 ): Promise<{ aplicadas: number; pendientes: PendienteConsumoBc[]; error?: string }> {
   // Se atienden las líneas con proyecto+tarea y también las que solo traen MÁQUINA
   // (repuesto): el N.º máquina es un campo aparte y hay que dejarlo puesto igual.
-  const items = (cd ?? []).filter((l) => l.itemNo && ((l.jobNo && l.jobTaskNo) || l.machineNo));
+  // El ARTÍCULO DE INVENTARIO pierde acá el proyecto+tarea (ver llevaProyectoEnBc):
+  // Proveeduría ya lo crea en el almacén de la obra sin proyecto, y escribírselo al
+  // aprobar es justo lo que lo mandaba a la cuenta equivocada. Si además trae máquina, la máquina
+  // sí se escribe.
+  const conObra = (cd ?? []).filter((l) => l.itemNo && l.jobNo && l.jobTaskNo);
+  const tipos = conObra.length ? await bcItemTipos(conObra.map((l) => l.itemNo)) : new Map<string, BcItemTipo>();
+  const items = (cd ?? [])
+    .map((l) => (l.jobNo && !llevaProyectoEnBc(l, tipos.get(l.itemNo)) ? { ...l, jobNo: "", jobTaskNo: "" } : l))
+    .filter((l) => l.itemNo && ((l.jobNo && l.jobTaskNo) || l.machineNo));
   if (!orderNo || !items.length) return { aplicadas: 0, pendientes: [] };
   const enBc = await bcLineasJob(orderNo);
   // No se pudo LEER el pedido: no se puede afirmar que las líneas estén bien, y
@@ -2230,7 +2241,9 @@ export async function bcCrearPedido(input: { vendorNo: string; currencyCode?: st
   }
   const asignaciones: AsignacionLineaBc[] = [];
   for (const l of lineas) {
-    const consumo = esConsumo(l);
+    // Proyecto + tarea SOLO en el servicio: el artículo de la obra va a su almacén
+    // (almacenDe) y se liquida con boleta. Ver llevaProyectoEnBc.
+    const consumo = llevaProyectoEnBc(l, tiposItem.get(l.itemNo));
     const locCode = almacenDe(l);
     const locId = locCode ? locIds.get(locCode) ?? null : null;
     // Un activo fijo va como línea tipo "Activo fijo" (enum purchaseLineType de BC) y
@@ -2721,10 +2734,13 @@ export async function bcResyncPedidoLines(orderNo: string, lineas: NuevaLineaBc[
     // Mismo criterio que al crear: consumo = proyecto + tarea + almacén de la OBRA
     // (código = proyecto), y jobLineType en blanco ("None"). Esto es lo que arregla el
     // relanzamiento de un pedido que quedó Abierto en BC por falta de almacén.
-    const conJob = !!(l.jobNo && l.jobTaskNo);
+    const deObra = !!(l.jobNo && l.jobTaskNo);
     // Servicio / no inventariable: sin almacén (BC no lo acepta). Ver bcCrearPedido.
     const soloServicio = (tiposResync.get(l.itemNo) ?? "inventario") !== "inventario";
-    const locCode = soloServicio ? "" : conJob ? (l.locationCode || l.jobNo!) : (l.locationCode || "");
+    // Proyecto + tarea SOLO en el servicio; el artículo de la obra va al almacén de
+    // la obra sin proyecto y se liquida con boleta (ver llevaProyectoEnBc).
+    const conJob = llevaProyectoEnBc(l, tiposResync.get(l.itemNo));
+    const locCode = soloServicio ? "" : deObra ? (l.locationCode || l.jobNo!) : (l.locationCode || "");
     if (lineNo && (conJob || locCode || l.machineNo)) asignaciones.push({ lineNo, jobNo: conJob ? l.jobNo : undefined, jobTaskNo: conJob ? l.jobTaskNo : undefined, jobLineType: conJob ? (l.jobLineType || "None") : undefined, locationCode: locCode || undefined, machineNo: l.machineNo || undefined });
     const patch: Record<string, unknown> = {};
     // La unidad PRIMERO (BC recalcula el costo al validarla) y solo si cambió.
