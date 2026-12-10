@@ -118,6 +118,7 @@
 .mnt-hab__grafico svg { display: block; overflow: visible; }
 
 .mnt-hab__hoy  { fill: var(--ds-color-gray-100); opacity: 0.7; }
+.mnt-hab__sel  { fill: var(--ds-color-gray-100); stroke: var(--ds-color-gray-300); stroke-width: 1; }
 .mnt-hab__guia { stroke: var(--ds-color-gray-100); stroke-width: 1; shape-rendering: crispEdges; }
 .mnt-hab__tick {
   fill:      var(--ds-color-gray-400);
@@ -215,3 +216,47 @@
 .mnt-hab__tabla tbody th { font-weight: var(--ds-font-weight-regular); }
 .mnt-hab__fila-hoy th,
 .mnt-hab__fila-hoy td { font-weight: var(--ds-font-weight-semibold); }
+
+/* ── Checklists del día fijado ─────────────────────────── */
+.mnt-hab__pista { margin: var(--ds-space-2) 0 0; color: var(--ds-color-gray-400); font-size: var(--ds-font-size-label); }
+
+.mnt-hab__dia {
+  margin-top:  var(--ds-space-4);
+  padding-top: var(--ds-space-4);
+  border-top:  1px solid var(--ds-color-gray-100);
+}
+.mnt-hab__dia-head {
+  display:         flex;
+  align-items:     center;
+  justify-content: space-between;
+  gap:             var(--ds-space-3);
+}
+.mnt-hab__dia-titulo {
+  margin:      0;
+  font-size:   var(--ds-font-size-body-sm);
+  font-weight: var(--ds-font-weight-semibold);
+}
+.mnt-hab__dia-vacio { margin: var(--ds-space-3) 0 0; color: var(--ds-color-gray-400); }
+.mnt-hab__dia-lista {
+  display:        flex;
+  flex-direction: column;
+  gap:            var(--ds-space-2);
+  margin:         var(--ds-space-3) 0 0;
+  padding:        0;
+  list-style:     none;
+  max-height:     420px;
+  overflow-y:     auto;
+}
+.mnt-hab__insp {
+  padding:       var(--ds-space-3) var(--ds-space-4);
+  border-radius: var(--ds-radius-md);
+  background:    var(--ds-color-gray-100);
+}
+.mnt-hab__insp-resumen {
+  display:     flex;
+  flex-wrap:   wrap;
+  align-items: center;
+  gap:         var(--ds-space-2) var(--ds-space-3);
+  cursor:      pointer;
+}
+.mnt-hab__insp-meta { color: var(--ds-color-gray-500); font-size: var(--ds-font-size-label); }

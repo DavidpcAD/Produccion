@@ -245,7 +245,7 @@ function Hoy({ dia }: { dia: DiaChecklist }) {
 }
 
 /** Respuestas de una inspección (o solo las fallas) y sus fotos. */
-function Respuestas({ insp, soloFallas }: { insp: InspeccionDiaria; soloFallas?: boolean }) {
+export function Respuestas({ insp, soloFallas }: { insp: InspeccionDiaria; soloFallas?: boolean }) {
   const items = soloFallas ? insp.checklist.filter((c) => !c.hecho) : insp.checklist;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--ds-space-2)", marginTop: "var(--ds-space-2)" }}>
