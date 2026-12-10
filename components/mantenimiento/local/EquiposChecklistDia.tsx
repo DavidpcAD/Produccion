@@ -12,11 +12,17 @@
 // - Sin checklist = equipos en estado "operativo" sin inspección ese día. Se
 //   usa el estado ACTUAL del equipo también para días pasados (no hay
 //   historial de estados).
+//
+// Al hacer clic en un día (o Enter con el teclado) queda fijado y debajo del
+// gráfico aparece la lista de checklists que se hicieron ese día.
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useAppStore } from "@/lib/mantenimiento/store";
 import { apiGet, aplanarDocs } from "@/lib/mantenimiento/api";
+import { tieneFalla } from "@/lib/mantenimiento/resumenChecklist";
 import type { InspeccionDiaria } from "@/lib/mantenimiento/types";
+import { Respuestas } from "./ResumenChecklist";
+import { Pill } from "./Table";
 import "./EquiposChecklistDia.css";
 
 type Rango = 7 | 15 | 30 | "mes";
@@ -39,6 +45,8 @@ const LETRA_DIA = ["D", "L", "K", "M", "J", "V", "S"];
 const NOMBRE_DIA = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
 const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "set", "oct", "nov", "dic"];
 const REFRESCO_MS = 60_000;
+
+const hora = (iso: string) => new Date(iso).toLocaleTimeString("es-CR", { hour: "numeric", minute: "2-digit" });
 
 interface Dia {
   fecha: Date;
@@ -84,6 +92,9 @@ export function EquiposChecklistDia() {
   const [error, setError] = useState<string | null>(null);
   const [verTabla, setVerTabla] = useState(false);
   const [activo, setActivo] = useState<number | null>(null);
+  // Día fijado con clic: se guarda su fecha (no el índice) para que sobreviva
+  // a los refrescos y a los cambios de rango mientras siga dentro del rango.
+  const [seleccion, setSeleccion] = useState<number | null>(null);
   const [ancho, setAncho] = useState(0);
   const contenedor = useRef<HTMLDivElement>(null);
 
@@ -167,6 +178,27 @@ export function EquiposChecklistDia() {
     return lista;
   }, [inspecciones, desde, hoy, operativos]);
 
+  const diaSel = useMemo(() => (seleccion != null ? (dias.find((d) => d.fecha.getTime() === seleccion) ?? null) : null), [dias, seleccion]);
+  const indiceSel = diaSel ? dias.indexOf(diaSel) : -1;
+
+  // Todas las inspecciones del día fijado, la más reciente primero. "cuenta" =
+  // es la última de su equipo ese día, la que entra en el gráfico.
+  const delDiaSel = useMemo(() => {
+    if (!diaSel) return [];
+    const clave = claveDia(diaSel.fecha);
+    const lista = inspecciones
+      .filter((i) => claveDia(new Date(i.fecha)) === clave)
+      .sort((a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime());
+    const vistos = new Set<string>();
+    return lista.map((insp) => {
+      const cuenta = !vistos.has(insp.equipoId);
+      vistos.add(insp.equipoId);
+      return { insp, cuenta };
+    });
+  }, [diaSel, inspecciones]);
+
+  const equipoPorId = useMemo(() => new Map(equipos.map((e) => [e.id, e])), [equipos]);
+
   // ── Geometría ──
   const anchoPlot = Math.max(0, ancho - M.izquierda - M.derecha);
   const altoPlot = ALTO - M.arriba - M.abajo;
@@ -192,11 +224,16 @@ export function EquiposChecklistDia() {
       }, [])
     : [];
 
-  function indiceCercano(e: PointerEvent<SVGRectElement>) {
+  function indiceCercano(e: MouseEvent<SVGRectElement>) {
     if (!dias.length) return null;
     const caja = e.currentTarget.ownerSVGElement!.getBoundingClientRect();
     const px = e.clientX - caja.left;
     return Math.min(dias.length - 1, Math.max(0, Math.round((px - M.izquierda) / (separacion || 1))));
+  }
+
+  function alternarSeleccion(i: number) {
+    const tiempo = dias[i]?.fecha.getTime();
+    if (tiempo != null) setSeleccion((actual) => (actual === tiempo ? null : tiempo));
   }
 
   function teclado(e: KeyboardEvent<SVGRectElement>) {
@@ -205,8 +242,12 @@ export function EquiposChecklistDia() {
       e.preventDefault();
       const base = activo ?? (e.key === "ArrowRight" ? -1 : dias.length);
       setActivo(Math.min(dias.length - 1, Math.max(0, base + (e.key === "ArrowRight" ? 1 : -1))));
+    } else if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      if (activo != null) alternarSeleccion(activo);
     } else if (e.key === "Escape") {
       setActivo(null);
+      setSeleccion(null);
     }
   }
 
@@ -284,6 +325,18 @@ export function EquiposChecklistDia() {
         <div className="mnt-hab__grafico" ref={contenedor}>
           {ancho > 0 && (
             <svg width={ancho} height={ALTO} role="img" aria-label="Equipos con checklist completo, con falla y sin checklist por día">
+              {/* Día fijado con clic */}
+              {indiceSel >= 0 && (
+                <rect
+                  className="mnt-hab__sel"
+                  x={x(indiceSel) - Math.max(10, Math.min(separacion, 48)) / 2}
+                  y={M.arriba}
+                  width={Math.max(20, Math.min(separacion, 48))}
+                  height={altoPlot}
+                  rx={6}
+                />
+              )}
+
               {/* Columna de hoy */}
               {dias.map((d, i) =>
                 d.hoy ? (
@@ -320,7 +373,7 @@ export function EquiposChecklistDia() {
                     className={`mnt-hab__punto mnt-hab__punto--${clave}`}
                     cx={x(i)}
                     cy={y(d[clave])}
-                    r={activo === i ? 5.5 : 4}
+                    r={activo === i || indiceSel === i ? 5.5 : 4}
                   />
                 ))
               )}
@@ -354,8 +407,12 @@ export function EquiposChecklistDia() {
                 width={anchoPlot + separacion}
                 height={altoPlot}
                 tabIndex={0}
-                aria-label="Detalle por día: usá las flechas izquierda y derecha"
+                aria-label="Detalle por día: usá las flechas izquierda y derecha y Enter para ver sus checklists"
                 onPointerMove={(e) => setActivo(indiceCercano(e))}
+                onClick={(e) => {
+                  const i = indiceCercano(e);
+                  if (i != null) alternarSeleccion(i);
+                }}
                 onPointerLeave={() => setActivo(null)}
                 onKeyDown={teclado}
                 onBlur={() => setActivo(null)}
@@ -390,6 +447,52 @@ export function EquiposChecklistDia() {
             </div>
           )}
         </div>
+      )}
+
+      {!verTabla && !diaSel && dias.length > 0 && <p className="mnt-hab__pista">Tocá un día del gráfico para ver los checklists que se hicieron.</p>}
+
+      {!verTabla && diaSel && (
+        <section className="mnt-hab__dia" aria-label="Checklists del día seleccionado">
+          <header className="mnt-hab__dia-head">
+            <h3 className="mnt-hab__dia-titulo">
+              Checklists del {NOMBRE_DIA[diaSel.fecha.getDay()].toLowerCase()} {diaSel.fecha.getDate()} de {MESES[diaSel.fecha.getMonth()]}
+              {diaSel.hoy && " · hoy"}
+            </h3>
+            <button type="button" className="mnt-hab__vista" onClick={() => setSeleccion(null)}>
+              Cerrar
+            </button>
+          </header>
+
+          {delDiaSel.length === 0 ? (
+            <p className="mnt-hab__dia-vacio">No se hizo ningún checklist este día.</p>
+          ) : (
+            <ul className="mnt-hab__dia-lista">
+              {delDiaSel.map(({ insp, cuenta }) => {
+                const equipo = equipoPorId.get(insp.equipoId);
+                const falla = tieneFalla(insp);
+                const bien = insp.checklist.filter((c) => c.hecho).length;
+                return (
+                  <li key={insp.id}>
+                    <details className="mnt-hab__insp">
+                      <summary className="mnt-hab__insp-resumen">
+                        <strong>{equipo?.nombre ?? "Equipo desconocido"}</strong>
+                        {equipo?.codigo && <span className="mnt-hab__insp-meta">{equipo.codigo}</span>}
+                        <span className="mnt-hab__insp-meta">
+                          {hora(insp.fecha)} · {insp.usuarioNombre || "—"}
+                        </span>
+                        <Pill tone={falla ? "red" : "green"}>
+                          {falla ? "Con falla" : "Completo"} · {bien}/{insp.checklist.length}
+                        </Pill>
+                        {!cuenta && <span className="mnt-hab__insp-meta">Reemplazado por uno más reciente del mismo día</span>}
+                      </summary>
+                      <Respuestas insp={insp} />
+                    </details>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
       )}
     </section>
   );
