@@ -48,6 +48,8 @@ export interface PresupuestoPartida {
 export interface PresupuestoDetalle extends PresupuestoResumen {
   grupos: PresupuestoGrupo[];
   partidas: PresupuestoPartida[];
+  /** Líneas de costo INDIRECTO (Posting) de la misma versión: CI.SC, CI.PV… Solo BC en vivo. */
+  indirectos?: PresupuestoPartida[];
 }
 
 interface FilaResumen {
@@ -279,6 +281,9 @@ export async function detallePresupuestoBC(obra: string, company?: string): Prom
   if (posting.length === 0) return null;
   const totales = vlines.filter((l) => l.taskType === 'Total');
   const total = posting.reduce((s, l) => s + l.lineAmount, 0);
+  // Indirectos de la MISMA versión que el costo directo (no su propia "vigente").
+  const indirectos = lineas.filter((l) =>
+    l.lineType === 'Indirect Cost' && l.versionCode === version && l.taskType === 'Posting');
   const pct = (v: number) => (total > 0 ? Math.round((v / total) * 10000) / 100 : 0);
   const porCodigo = (a: { taskNo: string }, b: { taskNo: string }) =>
     a.taskNo.localeCompare(b.taskNo, undefined, { numeric: true });
@@ -303,6 +308,15 @@ export async function detallePresupuestoBC(obra: string, company?: string): Prom
       precio_unitario: p.unitAmount,
       importe: p.lineAmount,
       peso_pct: pct(p.lineAmount),
+    })),
+    indirectos: indirectos.sort(porCodigo).map((p) => ({
+      task_no: p.taskNo,
+      descripcion: p.description,
+      cantidad: p.quantity,
+      unidad: p.unitOfMeasure,
+      precio_unitario: p.unitAmount,
+      importe: p.lineAmount,
+      peso_pct: 0,
     })),
   };
 }

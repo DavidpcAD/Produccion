@@ -303,9 +303,15 @@ export default function ObraDetallePage({ params }: { params: Promise<{ id: stri
           <Campo label="Importe coste indirecto" value={fmtCRC(presup.indirecto)} />
           <Campo label="Resultado" value={<span className={presup.resultado >= 0 ? 'text-ds-green-ink' : 'text-ds-red-ink'}>{fmtCRC(presup.resultado)}</span>} />
           <div className="px-4 py-3 space-y-2">
-            <Button size="sm" variant="outline" onClick={verDetallePresup} icon={<Icon name="boleta" size="sm" color="currentColor" />}>
-              Ver detalle por partida
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" onClick={verDetallePresup} icon={<Icon name="boleta" size="sm" color="currentColor" />}>
+                Ver detalle por partida
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => router.push(`/obras/${obra.idObra}/presupuesto-vs-real`)}
+                icon={<Icon name="calculator" size="sm" color="currentColor" />}>
+                Presupuesto vs real
+              </Button>
+            </div>
             <FuenteNota fuente={presup.fuente} compania={presup.compania} fecha={presup.fecha} />
           </div>
         </>

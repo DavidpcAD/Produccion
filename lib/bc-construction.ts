@@ -267,6 +267,38 @@ export async function bcConsumidoObra(worksNo: string, taskNo?: string, company?
   return out;
 }
 
+// Movimientos de proyecto (Job Ledger Entry, page 50172 jobLedgerEntries) de tipo
+// CONSUMO de una obra: el costo real cargado a cada tarea — compras, planilla y
+// materiales salen de acá. Los de tipo Venta (facturación al proyecto) se descartan.
+// El N.º de proyecto es el mismo de la obra. Pagina como getWorkLines.
+export interface ConsumoProyectoBC { tarea: string; tipo: string; costo: number; fecha: string }
+export async function bcConsumosProyecto(jobNo: string, company?: string): Promise<ConsumoProyectoBC[]> {
+  // Los enums vienen escapados: "G_x002F_L_x0020_Account" → "G/L Account".
+  const enumStr = (v: unknown) => String(v ?? '').replace(/_x([0-9A-F]{4})_/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
+  const PAGINA = 5000;
+  const out: ConsumoProyectoBC[] = [];
+  for (let skip = 0; skip < 200000; skip += PAGINA) {
+    const body = await req(
+      `jobLedgerEntries?$filter=${encodeURIComponent(`JobNo eq '${odataStr(jobNo)}'`)}` +
+      `&$select=JobTaskNo,EntryType,Type,TotalCostLCY,PostingDate&$top=${PAGINA}&$skip=${skip}`,
+      { method: 'GET' }, company);
+    const page = (body?.value ?? []) as Array<Record<string, unknown>>;
+    // OJO: esta página nombra sus campos en PascalCase (EntryType, TotalCostLCY…) y
+    // así vienen en el JSON, no en camelCase como las otras de este grupo.
+    for (const m of page) {
+      if (enumStr(m.EntryType) !== 'Usage') continue;
+      out.push({
+        tarea: String(m.JobTaskNo ?? '').trim(),
+        tipo: enumStr(m.Type),
+        costo: Number(m.TotalCostLCY) || 0,
+        fecha: String(m.PostingDate ?? ''),
+      });
+    }
+    if (page.length < PAGINA) break;
+  }
+  return out;
+}
+
 // En qué compañía de BC vive el presupuesto de la obra (principal o legacy). Undefined
 // = usar la principal por defecto. Ver bcCompanies().
 export async function companyConObra(worksNo: string): Promise<string | undefined> {
