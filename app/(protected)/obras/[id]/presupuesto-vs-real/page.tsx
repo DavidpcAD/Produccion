@@ -46,6 +46,8 @@ const colorCpi = (v: number | null) => (v === null ? 'text-ds-gray-400' : v >= 1
 const TIPO_LABEL: Record<string, string> = { Item: 'Materiales', Resource: 'Recursos', 'G/L Account': 'Cuentas contables' };
 
 const SIN_PROYECCION = 'Hay costo real pero el avance es 0 %: con rendimiento 0 no se puede proyectar.';
+// Sin línea de producción no es "rendimiento 0": es que nadie reportó avance todavía.
+const SIN_AVANCE = 'Sin avance reportado en BC: no hay con qué medir el rendimiento ni proyectar.';
 
 function Kpi({ titulo, sigla, valor, sub, subColor, valorColor }: {
   titulo: string; sigla?: string; valor: string; sub?: React.ReactNode; subColor?: string; valorColor?: string;
@@ -73,7 +75,7 @@ function Aviso({ children }: { children: React.ReactNode }) {
 const PRORRATEO = 'Sin línea de producción propia: toma el avance físico del costo directo.';
 
 function Avance({ v, sinLinea, prorrateado }: { v: number; sinLinea?: boolean; prorrateado?: boolean }) {
-  if (sinLinea) return <span className="text-ds-gray-400" title="La partida no tiene línea de producción en BC: cuenta como 0 %.">—</span>;
+  if (sinLinea) return <span className="text-ds-gray-400" title="Sin avance reportado en BC (no hay línea de producción): cuenta como 0 %.">—</span>;
   return (
     <div className="flex flex-col items-end gap-1" title={prorrateado ? PRORRATEO : undefined}>
       <span>{pct(v)}</span>
@@ -87,17 +89,24 @@ function Avance({ v, sinLinea, prorrateado }: { v: number; sinLinea?: boolean; p
 // Las 9 columnas de métricas, igual para partida, grupo y total.
 function Celdas({ m, sinLinea, prorrateado }: { m: Metricas; sinLinea?: boolean; prorrateado?: boolean }) {
   const td = 'px-3 py-2 text-right tabular-nums whitespace-nowrap';
+  // Gasto sin avance reportado: el CPI daría 0 y se leería como "gastando de más".
+  const sinAvance = !!sinLinea && m.cpi === 0;
+  const motivo = sinAvance ? SIN_AVANCE : SIN_PROYECCION;
   return (
     <>
       <td className={td}>{crc(m.bac)}</td>
       <td className={td}>{crc(m.ac)}</td>
       <td className={td}><Avance v={m.avancePct} sinLinea={sinLinea} prorrateado={prorrateado} /></td>
       <td className={td}>{crc(m.ev)}</td>
-      <td className={`${td} ${signo(m.cv)}`}>{crc(m.cv)}</td>
-      <td className={`${td} font-semibold ${colorCpi(m.cpi)}`}>{indice(m.cpi)}</td>
-      <td className={td} title={m.etc === null ? SIN_PROYECCION : undefined}>{crcN(m.etc)}</td>
-      <td className={td} title={m.eac === null ? SIN_PROYECCION : undefined}>{crcN(m.eac)}</td>
-      <td className={`${td} ${signo(m.vac)}`} title={m.vac === null ? SIN_PROYECCION : undefined}>{crcN(m.vac)}</td>
+      {sinAvance
+        ? <td className={`${td} text-ds-gray-400`} title={SIN_AVANCE}>—</td>
+        : <td className={`${td} ${signo(m.cv)}`}>{crc(m.cv)}</td>}
+      {sinAvance
+        ? <td className={`${td} text-ds-gray-400`} title={SIN_AVANCE}>—</td>
+        : <td className={`${td} font-semibold ${colorCpi(m.cpi)}`}>{indice(m.cpi)}</td>}
+      <td className={td} title={m.etc === null ? motivo : undefined}>{crcN(m.etc)}</td>
+      <td className={td} title={m.eac === null ? motivo : undefined}>{crcN(m.eac)}</td>
+      <td className={`${td} ${signo(m.vac)}`} title={m.vac === null ? motivo : undefined}>{crcN(m.vac)}</td>
     </>
   );
 }
@@ -195,12 +204,18 @@ export default function PresupuestoVsRealPage({ params }: { params: Promise<{ id
             <Kpi titulo="Costo real" sigla="AC" valor={crc(t.ac)}
               sub={ind ? `Directo ${crc(dir.ac)} · Indirecto ${crc(ind.ac)}` : 'Costo directo'} />
             <Kpi titulo="Avance físico" valor={pct(t.avancePct)} sub={`Valor ganado (EV) ${crc(t.ev)}`} />
-            <Kpi titulo="Rendimiento" sigla="CPI" valor={indice(t.cpi)} valorColor={colorCpi(t.cpi)}
-              sub={t.cpi === null ? 'Sin costo real todavía' : t.cpi >= 1 ? 'Vas bien' : 'Gastando de más'}
-              subColor={t.cpi === null ? undefined : colorCpi(t.cpi)} />
+            {t.cpi === 0 ? (
+              // Hay gasto pero el avance total es 0: no es rendimiento malo, es que no
+              // hay avance reportado (obra sin líneas de producción o todas en 0 %).
+              <Kpi titulo="Rendimiento" sigla="CPI" valor="—" sub="Sin avance reportado" />
+            ) : (
+              <Kpi titulo="Rendimiento" sigla="CPI" valor={indice(t.cpi)} valorColor={colorCpi(t.cpi)}
+                sub={t.cpi === null ? 'Sin costo real todavía' : t.cpi >= 1 ? 'Vas bien' : 'Gastando de más'}
+                subColor={t.cpi === null ? undefined : colorCpi(t.cpi)} />
+            )}
             <Kpi titulo="Estimado al cierre" sigla="EAC" valor={crcN(t.eac)}
-              sub={t.etc === null ? SIN_PROYECCION : `Falta por gastar (ETC) ${crc(t.etc)}`} />
-            <Kpi titulo={t.vac !== null && t.vac < 0 ? 'Va a faltar' : 'Va a sobrar'} sigla="VAC"
+              sub={t.etc === null ? 'Sin avance reportado: no se puede proyectar' : `Falta por gastar (ETC) ${crc(t.etc)}`} />
+            <Kpi titulo={t.vac === null ? 'Sobra o falta' : t.vac < 0 ? 'Va a faltar' : 'Va a sobrar'} sigla="VAC"
               valor={t.vac === null ? '—' : crc(Math.abs(t.vac))} valorColor={signo(t.vac)}
               sub={t.vac === null ? undefined : `Variación hoy (CV) ${crc(t.cv)}`} />
           </div>
@@ -225,8 +240,8 @@ export default function PresupuestoVsRealPage({ params }: { params: Promise<{ id
             <div className="space-y-2">
               {data.sinProduccion ? (
                 <Aviso>
-                  La obra no tiene líneas de producción en BC, así que no hay avance reportado: todo el valor ganado
-                  queda en 0 y el rendimiento sale en 0 donde ya hay gasto.
+                  La obra no tiene líneas de producción en BC, así que no hay avance reportado: el valor ganado queda
+                  en 0, y la variación, el rendimiento y la proyección salen en «—» hasta que se reporte avance.
                 </Aviso>
               ) : data.partidasSinLineaAvance > 0 && (
                 <Aviso>
@@ -273,15 +288,15 @@ export default function PresupuestoVsRealPage({ params }: { params: Promise<{ id
                 </thead>
                 <tbody>
                   {data.grupos.map((g) => (
-                    <GrupoFilas key={g.nombre} g={g} />
+                    <GrupoFilas key={g.nombre} g={g} sinAvance={data.sinProduccion} />
                   ))}
                   {ind && (
                     <>
                       <tr className="border-t-2 border-ds-gray-300 bg-ds-gray-100 font-bold text-ds-ink">
                         <td className="px-3 py-2.5" colSpan={2}>Total costo directo</td>
-                        <Celdas m={dir} />
+                        <Celdas m={dir} sinLinea={data.sinProduccion} />
                       </tr>
-                      <GrupoFilas g={ind}
+                      <GrupoFilas g={ind} sinAvance={data.sinProduccion}
                         nota={ind.partidas.some((p) => p.avanceProrrateado) ? 'Avance: el del costo directo' : undefined} />
                     </>
                   )}
@@ -289,7 +304,7 @@ export default function PresupuestoVsRealPage({ params }: { params: Promise<{ id
                 <tfoot>
                   <tr className="border-t-2 border-ds-gray-300 bg-ds-gray-100 font-bold text-ds-ink">
                     <td className="px-3 py-2.5" colSpan={2}>Total de la obra</td>
-                    <Celdas m={t} />
+                    <Celdas m={t} sinLinea={data.sinProduccion} />
                   </tr>
                 </tfoot>
               </table>
@@ -340,7 +355,9 @@ export default function PresupuestoVsRealPage({ params }: { params: Promise<{ id
   );
 }
 
-function GrupoFilas({ g, nota }: { g: FilaGrupo; nota?: string }) {
+// sinAvance: la obra no tiene ningún avance reportado (sin líneas de producción).
+function GrupoFilas({ g, nota, sinAvance }: { g: FilaGrupo; nota?: string; sinAvance?: boolean }) {
+  const grupoSinAvance = !!sinAvance || g.partidas.every((p) => p.sinLineaAvance);
   return (
     <>
       <tr className="border-t border-ds-gray-200 bg-ds-gray-100/60 font-semibold text-ds-ink">
@@ -348,13 +365,13 @@ function GrupoFilas({ g, nota }: { g: FilaGrupo; nota?: string }) {
           {g.nombre}
           {nota && <span className="block text-body-sm font-normal text-ds-gray-400">{nota}</span>}
         </td>
-        <Celdas m={g} />
+        <Celdas m={g} sinLinea={grupoSinAvance} />
       </tr>
       {g.partidas.map((p: FilaPartida) => (
         <tr key={p.codigo} className="border-t border-ds-gray-100 text-ds-ink">
           <td className="px-3 py-2 font-mono text-body-sm text-ds-gray-500 whitespace-nowrap">{p.codigo}</td>
           <td className="px-3 py-2 break-words">{p.nombre}</td>
-          <Celdas m={p} sinLinea={p.sinLineaAvance} prorrateado={p.avanceProrrateado} />
+          <Celdas m={p} sinLinea={p.sinLineaAvance || !!sinAvance} prorrateado={p.avanceProrrateado} />
         </tr>
       ))}
     </>
