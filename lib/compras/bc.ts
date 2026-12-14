@@ -264,7 +264,11 @@ async function construirItems(): Promise<BcItem[]> {
         const costCustom = Number(i.LastDirectCost ?? i.lastDirectCost ?? i.UnitCost ?? i.unitCost ?? 0) || undefined;
         const catCustom = (i.ItemCategoryCode ?? i.itemCategoryCode ?? "").toString().trim() || undefined;
         return {
-          id: i.id ?? i.systemId ?? code,
+          // El `id` de un artículo del catálogo ES su N.º, siempre: la solicitud guarda
+          // `articuloId` en PedidoCompraDet.itemNo y BC crea el pedido con eso. El GUID
+          // de BC (systemId) no sirve ahí: "You must select an existing item"
+          // (PED-001490, 14 dic 2026). Ver lib/compras/articulo-guid.ts.
+          id: code,
           code,
           descripcion: i.Description ?? i.description ?? i.displayName ?? code,
           unidad: i.BaseUnitOfMeasure ?? i.baseUnitOfMeasure ?? i.baseUnitOfMeasureCode ?? "UND",
@@ -523,8 +527,12 @@ export async function bcCrearProducto(p: NuevoProducto): Promise<BcItem> {
     throw new Error(`Business Central no creó el producto: ${mensajeBcLegible(txt.slice(0, 600))}`);
   }
   const it = JSON.parse(txt) as { id?: string; number?: string; displayName?: string; baseUnitOfMeasureCode?: string; type?: string; itemCategoryCode?: string; unitCost?: number };
+  // `id` = N.º, como en el resto del catálogo (ver construirItems). Con el GUID de BC
+  // (`it.id`), el producto recién creado entraba a los buscadores de Compras con ese
+  // GUID durante los 10 min de `itemsTocados`, y una solicitud hecha en esa ventana
+  // lo guardaba como N.º de artículo: PED-001490 / M20-1207, 14 dic 2026.
   const item: BcItem = {
-    id: it.id ?? p.numero,
+    id: it.number ?? p.numero,
     code: it.number ?? p.numero,
     descripcion: it.displayName ?? p.descripcion,
     unidad: it.baseUnitOfMeasureCode ?? p.unidad,
@@ -553,8 +561,10 @@ function aProductoBc(it: any): ProductoBc {
   };
 }
 
-const bcItemDeProducto = (p: ProductoBc, id?: string): BcItem => ({
-  id: id ?? p.code, code: p.code, descripcion: p.descripcion, unidad: p.unidad, tipo: p.tipo, categoria: p.categoria || undefined,
+// `id` = N.º, igual que el catálogo: un artículo recién desbloqueado entra a los
+// buscadores con este objeto, y con el GUID de BC la solicitud lo guardaba mal.
+const bcItemDeProducto = (p: ProductoBc): BcItem => ({
+  id: p.code, code: p.code, descripcion: p.descripcion, unidad: p.unidad, tipo: p.tipo, categoria: p.categoria || undefined,
 });
 
 /**
@@ -644,7 +654,7 @@ export async function bcEditarProducto(numero: string, etag: string, c: CambiosP
   }
   // La respuesta del PATCH no trae `inventory`: se relee para devolver la ficha entera.
   const ficha = (await bcFichaProducto(numero)) ?? aFicha(JSON.parse(txt));
-  bcRegistrarItem(bcItemDeProducto(ficha, it.id), ficha.bloqueado);
+  bcRegistrarItem(bcItemDeProducto(ficha), ficha.bloqueado);
   return ficha;
 }
 
@@ -2110,6 +2120,19 @@ export async function bcItemsExistentes(codes: string[]): Promise<Set<string> | 
       for (const it of (data.value ?? [])) { const n = String(it.number ?? "").trim(); if (n) out.add(n); }
     }
     return out;
+  } catch { return null; }
+}
+
+/** El N.º (M20-1207) del artículo cuyo GUID de BC (systemId) es `id`. `null` si BC no
+ *  lo tiene o no respondió: quien llama decide qué decir. Solo lectura. Lo usa el freno
+ *  de lib/compras/articulo-guid.ts para que una solicitud nunca guarde el GUID. */
+export async function bcNumeroDeItemId(id: string): Promise<string | null> {
+  try {
+    const cid = await getStdCompanyId();
+    const res = await bcFetch(`${stdRoot()}/companies(${cid})/items(${encodeURIComponent(id)})?$select=number`, { cache: "no-store" });
+    if (!res.ok) return null;
+    const n = String(((await res.json()) as { number?: string }).number ?? "").trim();
+    return n || null;
   } catch { return null; }
 }
 
