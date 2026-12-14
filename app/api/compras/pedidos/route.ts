@@ -4,6 +4,8 @@ import { mensajeParaCliente } from "@/lib/errores";
 import { createPedido, listPedidos } from "@/lib/compras/repo";
 import { guardCompras, esRechazo, sesionDeActor } from "@/lib/compras/guard";
 import { pedidoEsDelUsuario } from "@/lib/compras/helpers";
+import { corregirGuidsDeArticulo } from "@/lib/compras/articulo-guid";
+import { bcNumeroDeItemId } from "@/lib/compras/bc";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -36,6 +38,8 @@ export async function POST(req: Request) {
     body.creadoPorId = g.usuarioId;
     body.usuario = g.usuario;
     body.rol = g.rol;
+    // El N.º del artículo, nunca su GUID de BC (ver lib/compras/articulo-guid.ts).
+    body.lineas = await corregirGuidsDeArticulo(body.lineas, bcNumeroDeItemId);
     const id = await createPedido(body);
     return NextResponse.json({ idPedidoCompra: id }, { status: 201 });
   } catch (e: any) {

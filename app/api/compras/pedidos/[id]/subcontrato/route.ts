@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { mensajeParaCliente } from "@/lib/errores";
 import { getOrdenPreviaSubcontrato, updateSubcontrato } from "@/lib/compras/repo";
 import { guardCompras, esRechazo, exigirPedidoPropio } from "@/lib/compras/guard";
+import { corregirGuidsDeArticulo } from "@/lib/compras/articulo-guid";
+import { bcNumeroDeItemId } from "@/lib/compras/bc";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -36,6 +38,8 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 
   try {
     const body = await req.json();
+    // El N.º del artículo, nunca su GUID de BC (ver lib/compras/articulo-guid.ts).
+    body.lineas = await corregirGuidsDeArticulo(body.lineas, bcNumeroDeItemId);
     // Quién lo corrige sale de la SESIÓN, no del body.
     const r = await updateSubcontrato({ ...body, id: Number((await params).id), usuario: g.usuario, rol: g.rol });
     return NextResponse.json({ ok: true, ...r });
