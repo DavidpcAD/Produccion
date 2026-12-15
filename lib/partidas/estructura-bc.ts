@@ -46,7 +46,7 @@ export interface EstructuraObra {
  * desde el snapshot del ETL. Las líneas de coste indirecto no aportan estructura:
  * su tarea es el bucket 'CI'.
  */
-async function estructuraDeCompania(obra: string, company: string): Promise<{ lineas: LineaEstructura[]; version: string } | null> {
+export async function estructuraDeCompania(obra: string, company: string): Promise<{ lineas: LineaEstructura[]; version: string } | null> {
   const todas = await getWorkLines(obra, company);
   if (todas.length === 0) return null;
   const version = versionVigente(todas);

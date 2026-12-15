@@ -227,6 +227,9 @@ export default function ObraDetallePage({ params }: { params: Promise<{ id: stri
           : (data.bcSync ? 'Obra desbloqueada (incluye BC)' : 'Obra desbloqueada'),
         'success',
       );
+      // La casa, en las horas (H4). El bloqueo ya quedó: esto solo informa.
+      if (data.h4?.aviso) toast(data.h4.aviso, 'warning');
+      else if (data.h4?.enH4) toast('Ya aparece en las horas (H4) como postventa', 'success');
       await load();
       return true;
     } finally {

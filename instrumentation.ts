@@ -15,5 +15,15 @@ export async function register() {
     } catch (err) {
       console.error('[migraciones] error al aplicar pendientes (se ignora para no tumbar el arranque):', err);
     }
+
+    // Casas de las obras Postventa (PV-*) de BC → catálogo de H4, cada 30 minutos.
+    // Solo en producción: en local el proceso apunta a SBX y al Sandbox de BC.
+    // Ver lib/partidas/postventa-h4-auto.ts.
+    try {
+      const { iniciarPostventaH4Auto } = await import('@/lib/partidas/postventa-h4-auto');
+      iniciarPostventaH4Auto();
+    } catch (err) {
+      console.error('[postventa-h4] no arrancó (se ignora para no tumbar el arranque):', err);
+    }
   }
 }

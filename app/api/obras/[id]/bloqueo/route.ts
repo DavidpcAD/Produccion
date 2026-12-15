@@ -3,11 +3,13 @@ import { mensajeParaCliente } from '@/lib/errores';
 import { getDb, sql } from '@/lib/db';
 import { getSession } from '@/lib/auth';
 import { setObraBlocked, bcConfigured } from '@/lib/bc-client';
+import { traerPostventaAH4 } from '@/lib/partidas/postventa-h4';
 
 // Bloquea/desbloquea una obra. Las obras NO se eliminan: una obra vendida se
 // bloquea. Si la obra es de Business Central, primero se bloquea en BC (los 3
 // pasos del web service AdelanteObra) y solo si eso funciona se cambia el
-// estado en SQL, para no desincronizar.
+// estado en SQL, para no desincronizar. Al bloquear, la casa además pasa al
+// catálogo de H4 dentro de su Postventa (paso 3).
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const session = await getSession();
   if (!session || session.nivelAdmin < 2) {
@@ -61,7 +63,30 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         WHERE idObra = @id
       `);
 
-    return NextResponse.json({ ok: true, bcSync, estado: blocked ? 'Blocked' : 'Open' });
+    // 3) La casa, al catálogo de H4 (las horas): BC ya la dejó como tarea de la PV,
+    //    pero H4 lee su propio catálogo. Si esto falla el bloqueo ya está hecho: se
+    //    avisa y la corrida de cada 30 minutos lo vuelve a intentar.
+    //    Ver lib/partidas/postventa-h4.ts.
+    let h4: { enH4: boolean; aviso?: string } | undefined;
+    if (bcSync && blocked && postventaNo) {
+      try {
+        const r = await traerPostventaAH4(postventaNo, { forzar: [numeroObra] });
+        const enH4 = r.forzadasEnBC.includes(String(numeroObra).trim().toUpperCase());
+        h4 = {
+          enH4,
+          aviso: r.omitido
+            ?? (enH4 ? undefined : `${numeroObra} no aparece todavía en ${postventaNo} de BC; no se pudo pasar a las horas (H4). Se reintenta sola en unos 30 minutos.`),
+        };
+      } catch (err) {
+        console.error('/api/obras/[id]/bloqueo H4 error:', err);
+        h4 = {
+          enH4: false,
+          aviso: `No se pudo pasar ${numeroObra} a las horas (H4): ${mensajeParaCliente(err)}. Se reintenta sola en unos 30 minutos.`,
+        };
+      }
+    }
+
+    return NextResponse.json({ ok: true, bcSync, estado: blocked ? 'Blocked' : 'Open', h4 });
   } catch (err) {
     const msg = mensajeParaCliente(err);
     console.error('/api/obras/[id]/bloqueo error:', err);
