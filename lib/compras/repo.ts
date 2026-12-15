@@ -1,6 +1,7 @@
 import { getPool, sql } from "./db";
 import { pedir } from "./pedir";
 import { etiquetaInterna, MOV_APROBACION_AUTOMATICA, motivoSinAprobacion } from "./helpers";
+import { exigirLargos } from "./largos";
 import { bcDeepLinkPedido } from "./bc";
 import type { Movimiento, Orden, OrdenLinea, OrdenPreviaSubcontrato, OrdenSinAprobacion, Pedido, PedidoLinea, Prioridad, Recepcion, RecepcionLinea, ResultadoEdicionSubcontrato, Role, NotaCreditoLinea } from "./types";
 
@@ -230,6 +231,9 @@ export interface NewPedidoDB {
 }
 
 export async function createPedido(input: NewPedidoDB): Promise<number> {
+  // Antes de abrir la transacción: un texto que no entra tumba el guardado entero
+  // con un error de SQL que la persona ve como "no se pudo consultar la base".
+  exigirLargos(input);
   const pool = await getPool();
   const idBorrador = await idDeEstado("borrador");
   const tx = new sql.Transaction(pool);
@@ -293,6 +297,7 @@ export async function createPedido(input: NewPedidoDB): Promise<number> {
 export interface EditPedidoDB extends NewPedidoDB { id: number; }
 
 export async function updatePedido(input: EditPedidoDB): Promise<void> {
+  exigirLargos(input);
   const pool = await getPool();
   const tx = new sql.Transaction(pool);
   await tx.begin();
@@ -448,6 +453,7 @@ export async function getOrdenPreviaSubcontrato(idPedido: number): Promise<Orden
 }
 
 export async function updateSubcontrato(input: EditSubcontratoDB): Promise<ResultadoEdicionSubcontrato> {
+  exigirLargos(input);
   await ensureEstados();
   const pool = await getPool();
   const idPendiente = await idDeEstado("pendiente_aprobacion");
