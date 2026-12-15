@@ -25,6 +25,7 @@ import { useStore, type NewPedidoInput } from "@/lib/compras/store";
 import { useSession } from "@/hooks/useSession";
 import type { Almacen, Articulo, Maquina, Obra, Pedido, TipoSolicitud } from "@/lib/compras/types";
 import { ALMACEN_GENERAL, ALMACEN_MAQUINARIA, OBRA_MAQUINARIA, TAREA_PARQUE_MAQUINARIA, almacenDeFabricaDe, almacenesParaPedir, almacenVigente, cantidadEntreUnidades, conversionFiel, equivalenciaUnidad, etiquetaTipoArticulo, money, num, numeroOrden, redondearCantidad, saltarCantidad, separarVariantePegada, unidadPorDefecto, unidadesOfrecidas, type UnidadItem } from "@/lib/compras/helpers";
+import { LARGO_ALCANCE, LARGO_COMENTARIO } from "@/lib/compras/largos";
 import { buscarOrdenado } from "@/lib/utilidades/buscar";
 
 type Variante = { code: string; descripcion: string };
@@ -823,6 +824,20 @@ function PrioridadBtn({ value, onChange }: { value: Pedido["prioridad"]; onChang
   );
 }
 
+// ─── Contador de un texto con tope ───────────────────────────────────────────────
+// Se deja escribir de más y se dice cuánto sobra, en vez de cortar con `maxLength`: al
+// pegar una nota larga el navegador le saca el final sin avisar. Quien lo usa no deja
+// enviar mientras sobre (ver comentarioOk / alcancesOk).
+function Contador({ texto, max }: { texto: string; max: number }) {
+  const largo = texto.trim().length;
+  const sobra = largo - max;
+  return (
+    <span role="status" className={`ds-form-field__helper${sobra > 0 ? " ds-form-field__helper--warn" : ""}`} style={{ display: "flex", justifyContent: "flex-end" }}>
+      {num.format(largo)} / {max}{sobra > 0 ? ` · sobra${sobra === 1 ? "" : "n"} ${num.format(sobra)}` : ""}
+    </span>
+  );
+}
+
 // ─── Comentario como BOTÓN de mensaje que abre el campo (popover). Activo si hay nota ─
 // `para` = quién va a leer el comentario. En un pedido normal lo lee proveeduría; en
 // un subcontrato no pasa por ahí, lo lee quien aprueba.
@@ -831,19 +846,22 @@ function ComentarioBtn({ value, onChange, required, para }: { value: string; onC
   const ref = useRef<HTMLDivElement>(null);
   const has = !!value.trim();
   const falta = !!required && !has; // obligatorio y aún vacío
-  const label = falta ? "Comentario (obligatorio)" : "Comentario";
+  const largo = value.trim().length > LARGO_COMENTARIO; // no entra en la base
+  const alerta = falta || largo;
+  const label = falta ? "Comentario (obligatorio)" : largo ? "Comentario (muy largo)" : "Comentario";
   return (
     <div ref={ref} style={{ display: "inline-flex", position: "relative" }}>
       <button type="button" className="nsl-toolbtn" data-tip={label} data-active={has ? "1" : undefined} onClick={() => setOpen((o) => !o)} aria-label={label}
-        style={falta ? { boxShadow: "0 0 0 2px var(--ds-color-red-200)" } : undefined}>
+        style={alerta ? { boxShadow: "0 0 0 2px var(--ds-color-red-200)" } : undefined}>
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" /></svg>
-        {falta && <span aria-hidden style={{ position: "absolute", top: -2, right: -2, width: 9, height: 9, borderRadius: "50%", background: "var(--ds-color-red-200)", border: "1.5px solid var(--ds-color-white)" }} />}
+        {alerta && <span aria-hidden style={{ position: "absolute", top: -2, right: -2, width: 9, height: 9, borderRadius: "50%", background: "var(--ds-color-red-200)", border: "1.5px solid var(--ds-color-white)" }} />}
       </button>
       <Popover anchorRef={ref} open={open} onClose={() => setOpen(false)} minWidth={400}>
         <div style={{ padding: 14, width: "100%" }}>
           <span className="ds-form-field__label" style={{ display: "block", marginBottom: 8 }}>Comentario para {para ?? "proveeduría"}{required ? " (obligatorio)" : ""}</span>
-          <Textarea value={value} onChange={(e) => onChange(e.target.value)} rows={5} placeholder="Escribí una nota…"
-            style={{ display: "block", width: "100%", minWidth: 372, height: 128, resize: "vertical", padding: "12px 14px", borderRadius: 12, border: "1.5px solid var(--ds-color-gray-200)", outline: "none", fontSize: 14, lineHeight: 1.5, boxSizing: "border-box", background: "var(--ds-surface)", color: "var(--ds-color-ink)" }} />
+          <Textarea value={value} onChange={(e) => onChange(e.target.value)} rows={5} placeholder="Escribí una nota…" aria-invalid={largo || undefined}
+            style={{ display: "block", width: "100%", minWidth: 372, height: 128, resize: "vertical", padding: "12px 14px", borderRadius: 12, border: `1.5px solid var(${largo ? "--ds-color-red-200" : "--ds-color-gray-200"})`, outline: "none", fontSize: 14, lineHeight: 1.5, boxSizing: "border-box", background: "var(--ds-surface)", color: "var(--ds-color-ink)" }} />
+          <Contador texto={value} max={LARGO_COMENTARIO} />
         </div>
       </Popover>
     </div>
@@ -1380,7 +1398,10 @@ export function NuevaSolicitudSheet({ open, setOpen, seed, editar, preset, onGua
   const montosOk = !esSub || validLines.every((l) => (l.monto ?? 0) > 0);
   // Con tag ALM (o en Stock) hace falta el almacén real elegido.
   const almacenOk = !usaAlmacen || !!almacenSel;
-  const comentarioOk = notas.trim().length > 0; // comentario para proveeduría OBLIGATORIO al solicitar
+  // Comentario para proveeduría OBLIGATORIO al solicitar, y que entre en la base.
+  const comentarioOk = notas.trim().length > 0 && notas.trim().length <= LARGO_COMENTARIO;
+  const alcanceLargo = (l: Row) => (l.detalle ?? "").trim().length > LARGO_ALCANCE;
+  const alcancesOk = !esSub || !validLines.some(alcanceLargo);
   // Consumo inmediato: sin tarea BC no puede consumir contra el proyecto, así que la
   // actividad es obligatoria en cada obra que tenga líneas.
   const tareasOk = (!esConsumo && !esSub) || grupos.every((g) => !lineas.some((l) => l.grupoKey === g.key) || !!g.taskNo);
@@ -1394,7 +1415,7 @@ export function NuevaSolicitudSheet({ open, setOpen, seed, editar, preset, onGua
     [grupos, obrasBloqueadas],
   );
   const canContinue = !faltaDestino && validLines.length > 0 && destinoOk && almacenOk && comentarioOk && tareasOk && tareaMaqOk
-    && proveedorOk && montosOk
+    && proveedorOk && montosOk && alcancesOk
     && obrasChocadas.length === 0 && validLines.every((l) => !necesitaVariante(l));
   // Total del subcontrato (para la confirmación y el pie del panel).
   const totalSub = useMemo(() => validLines.reduce((t, l) => t + l.cantidad * (l.monto ?? 0), 0), [validLines]);
@@ -1940,7 +1961,7 @@ export function NuevaSolicitudSheet({ open, setOpen, seed, editar, preset, onGua
       // El pedido puede haber quedado creado y la ORDEN no: hay que decirlo, si no
       // el subcontrato queda invisible (sin orden nadie lo aprueba).
       const motivo = e instanceof Error ? e.message : String(e);
-      toast(esSub ? `No se pudo enviar el subcontrato: ${motivo}` : "No se pudo enviar el pedido. Intentá de nuevo.", "error");
+      toast(`No se pudo enviar el ${esSub ? "subcontrato" : "pedido"}: ${motivo}`, "error");
       setSaving(false);
     }
   }
@@ -1953,7 +1974,10 @@ export function NuevaSolicitudSheet({ open, setOpen, seed, editar, preset, onGua
       toast(`Borrador ${p.numero} guardado`, "info");
       onGuardado?.({ numero: p.numero, enviado: false });
       close();
-    } catch { toast("No se pudo guardar el borrador.", "error"); setSaving(false); }
+    } catch (e) {
+      toast(`No se pudo guardar el borrador: ${e instanceof Error ? e.message : String(e)}`, "error");
+      setSaving(false);
+    }
   }
   // Editar: mismo formulario, pero reemplaza las líneas del pedido existente. Vale
   // también con el pedido ya enviado a Proveeduría: el repo preserva las líneas que ya
@@ -2240,8 +2264,10 @@ export function NuevaSolicitudSheet({ open, setOpen, seed, editar, preset, onGua
                                       {/* El alcance es lo que va a leer el proveedor en la orden de BC. Si se
                                           deja vacío queda la descripción del servicio del catálogo. */}
                                       <input value={l.detalle ?? ""} onChange={(e) => setLinea(l.key, { detalle: e.target.value })}
-                                        placeholder="Alcance (lo que va a decir la orden)…" aria-label="Alcance del servicio"
-                                        style={{ width: "100%", height: 38, borderRadius: 10, border: "1.5px solid var(--ds-color-gray-200)", background: "var(--ds-surface)", padding: "0 12px", fontSize: 14, outline: "none" }} />
+                                        placeholder="Alcance (lo que va a decir la orden)…" aria-label="Alcance del servicio" aria-invalid={alcanceLargo(l) || undefined}
+                                        style={{ width: "100%", height: 38, borderRadius: 10, border: `1.5px solid var(${alcanceLargo(l) ? "--ds-color-red-200" : "--ds-color-gray-200"})`, background: "var(--ds-surface)", padding: "0 12px", fontSize: 14, outline: "none" }} />
+                                      {/* El contador sale recién cerca del tope: un alcance normal es una frase. */}
+                                      {(l.detalle ?? "").trim().length > LARGO_ALCANCE - 50 && <Contador texto={l.detalle ?? ""} max={LARGO_ALCANCE} />}
                                     </div>
                                   );
                                   return (
