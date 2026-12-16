@@ -16,6 +16,9 @@ import { horasRestantesSimple, kilometrosRestantesSimple, toneRestante, diasHast
 import { puede } from "@/lib/mantenimiento/permisos";
 import { apiGet, apiPost, apiPatch, apiDelete, aplanarDocs } from "@/lib/mantenimiento/api";
 import type { ChecklistDiarioItem, EspecificacionEquipo, InspeccionDiaria, MovimientoRepuesto, OrdenTrabajo, Repuesto } from "@/lib/mantenimiento/types";
+import type { HistorialBcEquipo } from "@/lib/movil/historial-bc";
+import type { BcMovimientoMaquina } from "@/lib/compras/bc";
+import { FilterChips } from "@/components/mantenimiento/local/FilterChips";
 
 
 function Seccion({ titulo, subtitulo, children, id }: { titulo: string; subtitulo?: string; children: ReactNode; id?: string }) {
@@ -42,6 +45,118 @@ function toneVidaUtil(horasUso: number | null, intervaloReferencia: number): Ton
   if (horasUso >= intervaloReferencia) return "red";
   if (horasUso >= intervaloReferencia * 0.75) return "yellow";
   return "green";
+}
+
+const colones = (n: number) => `₡${Math.round(n).toLocaleString("es-CR")}`;
+const fechaBc = (iso: string | null) =>
+  iso ? new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString("es-CR", { day: "numeric", month: "short", year: "numeric" }) : "—";
+const TIPO_BC: Record<string, string> = { Item: "Repuesto", Resource: "Recurso", "G/L Account": "Cuenta" };
+
+// Lo que Business Central tiene cargado al N.º de máquina del equipo (movimientos
+// de proyecto, AdelanteAPI 1.2.41.0). Con su propio pedido: BC puede tardar o
+// fallar y el resto de la ficha no tiene que esperarlo.
+function RepuestosBcEquipo({ equipoId }: { equipoId: string }) {
+  const [h, setH] = useState<HistorialBcEquipo | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [vuelta, setVuelta] = useState(0);
+  const [filtro, setFiltro] = useState("repuestos");
+
+  useEffect(() => {
+    let vivo = true;
+    apiGet<HistorialBcEquipo>(`/api/mantenimiento/equipos/${equipoId}/historial-bc`)
+      .then((d) => {
+        if (!vivo) return;
+        setH(d);
+        setError(null);
+      })
+      .catch((e: Error) => vivo && setError(e.message));
+    return () => {
+      vivo = false;
+    };
+  }, [equipoId, vuelta]);
+
+  const columnas: ColumnaTabla<BcMovimientoMaquina>[] = [
+    { key: "fecha", header: "Fecha", render: (m) => fechaBc(m.fecha), sortValue: (m) => m.fecha ?? "" },
+    {
+      key: "articulo",
+      header: "Artículo",
+      movil: "titulo",
+      sortValue: (m) => m.descripcion,
+      render: (m) => (
+        <div>
+          <div>{m.descripcion || m.codigo}</div>
+          <div style={{ color: "var(--ds-color-gray-400)", fontSize: "var(--ds-font-size-body-sm)" }}>
+            {[m.tipo !== "Item" ? TIPO_BC[m.tipo] ?? m.tipo : null, m.codigo, m.variante].filter(Boolean).join(" · ")}
+          </div>
+        </div>
+      )
+    },
+    { key: "cantidad", header: "Cantidad", align: "right", sortValue: (m) => m.cantidad, render: (m) => (m.cantidad ? `${m.cantidad.toLocaleString("es-CR")} ${m.unidad}`.trim() : "—") },
+    { key: "costo", header: "Costo", align: "right", sortValue: (m) => m.costoTotal, render: (m) => colones(m.costoTotal) },
+    { key: "documento", header: "Documento", render: (m) => m.documento || "—" },
+    { key: "proveedor", header: "Proveedor", render: (m) => m.proveedor || "—" }
+  ];
+
+  const maquina = h?.maquinaBc;
+  const titulo = maquina ? `Repuestos en Business Central · ${maquina.no}` : "Repuestos en Business Central";
+  const subtitulo = maquina
+    ? `Lo que BC tiene cargado a ${maquina.nombre ?? maquina.no}: compras con la máquina y repuestos consumidos del almacén.`
+    : undefined;
+
+  if (!h) {
+    return (
+      <Seccion titulo={titulo} id="repuestos-bc">
+        {error ? (
+          <div style={{ display: "flex", alignItems: "center", gap: "var(--ds-space-3)", flexWrap: "wrap" }}>
+            <span style={{ color: "var(--ds-color-red-200)" }}>{error}</span>
+            <Button label="Reintentar" color="white" size="sm" onClick={() => { setError(null); setVuelta((v) => v + 1); }} />
+          </div>
+        ) : (
+          <div style={{ color: "var(--ds-color-gray-400)" }}>Consultando Business Central...</div>
+        )}
+      </Seccion>
+    );
+  }
+
+  if (!maquina) {
+    return (
+      <Seccion titulo={titulo} id="repuestos-bc">
+        <div style={{ color: "var(--ds-color-gray-400)" }}>
+          Este equipo todavía no está ligado a su máquina de Business Central. Ligalo en Equipos → ⋯ → Editar datos del equipo → Máquina en Business Central.
+        </div>
+      </Seccion>
+    );
+  }
+
+  const repuestos = h.movimientos.filter((m) => m.tipo === "Item");
+  const filas = filtro === "repuestos" ? repuestos : h.movimientos;
+  return (
+    <Seccion titulo={titulo} subtitulo={subtitulo} id="repuestos-bc">
+      <div style={{ display: "flex", gap: "var(--ds-space-3)", flexWrap: "wrap", marginBottom: "var(--ds-space-3)" }}>
+        <Pill tone="gray">{`${h.resumen.repuestos.toLocaleString("es-CR")} ${h.resumen.repuestos === 1 ? "repuesto" : "repuestos"}`}</Pill>
+        <Pill tone="gray">{`${colones(h.resumen.costoRepuestos)} en repuestos`}</Pill>
+        <Pill tone="gray">{`${colones(h.resumen.costoTotal)} costo total`}</Pill>
+      </div>
+      {h.movimientos.length > repuestos.length && (
+        <div style={{ marginBottom: "var(--ds-space-3)" }}>
+          <FilterChips
+            options={[
+              { value: "repuestos", label: `Repuestos (${repuestos.length})` },
+              { value: "todo", label: `Todos los costos (${h.movimientos.length})` }
+            ]}
+            value={filtro}
+            onChange={setFiltro}
+          />
+        </div>
+      )}
+      <Table
+        columns={columnas}
+        rows={filas}
+        getRowKey={(m) => String(m.entryNo)}
+        emptyMessage={filtro === "repuestos" ? "BC no tiene repuestos cargados a esta máquina." : "BC no tiene costos cargados a esta máquina."}
+      />
+    </Seccion>
+  );
 }
 
 interface LineaHistorial extends MovimientoRepuesto {
@@ -348,6 +463,8 @@ export default function EquipoDetallePage() {
         </div>
         <Table columns={columnasRepertorio} rows={repertorio} getRowKey={(r) => r.id} emptyMessage="Este equipo todavía no tiene repuestos asignados." />
       </Seccion>
+
+      <RepuestosBcEquipo equipoId={equipo.id} />
 
       <Seccion
         titulo="Vida útil por repuesto"
