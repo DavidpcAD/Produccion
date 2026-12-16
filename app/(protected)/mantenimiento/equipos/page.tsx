@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useAppStore } from "@/lib/mantenimiento/store";
 import { useToast } from "@/components/mantenimiento/local/Toast";
@@ -52,6 +52,8 @@ interface FormularioEquipo {
   cilindraje: string;
   ultimaFechaMantenimiento: string;
   proximaFechaMantenimiento: string;
+  /** N.º de la máquina en BC (MAQ00023); "" = sin ligar. */
+  maquinaBcNo: string;
   stockActual?: number;
 }
 
@@ -81,10 +83,14 @@ const EQUIPO_VACIO: FormularioEquipo = {
   llantasTraseras: "",
   cilindraje: "",
   ultimaFechaMantenimiento: "",
-  proximaFechaMantenimiento: ""
+  proximaFechaMantenimiento: "",
+  maquinaBcNo: ""
 };
 
 const OPCIONES_COMBUSTIBLE = ["Diesel", "Gasolina", "Eléctrico", "N/A"];
+
+/** Máquina del parque de Business Central (GET /api/mantenimiento/maquinas-bc). */
+type MaquinaBc = { no: string; nombre: string; placa?: string; bloqueada: boolean };
 
 // Sugerencias para "Tipo": cada una calza con un dibujo de IconoMaquina (formaDe
 // busca por palabra clave). Se suman los tipos que ya existen en la base para
@@ -206,6 +212,38 @@ export default function EquiposPage() {
   const [checklistDe, setChecklistDe] = useState<Equipo | null>(null);
   const idPopup = useId();
   const [lectura, setLectura] = useState({ horometro: "", nota: "" });
+  // Máquinas de BC para ligar el equipo: se piden una vez, al abrir la primera edición.
+  const [maquinasBc, setMaquinasBc] = useState<MaquinaBc[] | null>(null);
+  const [errorMaquinasBc, setErrorMaquinasBc] = useState<string | null>(null);
+  const quiereMaquinasBc = drawerAbierto && !!editandoId;
+  useEffect(() => {
+    if (!quiereMaquinasBc || maquinasBc || errorMaquinasBc) return;
+    let vivo = true;
+    fetch("/api/mantenimiento/maquinas-bc")
+      .then(async (r) => {
+        const datos = await r.json().catch(() => null);
+        if (!r.ok) throw new Error(datos?.error ?? `Error ${r.status}`);
+        return (datos?.maquinas ?? []) as MaquinaBc[];
+      })
+      .then((ms) => vivo && setMaquinasBc(ms))
+      .catch((e: Error) => vivo && setErrorMaquinasBc(e.message));
+    return () => {
+      vivo = false;
+    };
+  }, [quiereMaquinasBc, maquinasBc, errorMaquinasBc]);
+
+  const opcionesMaquinaBc = useMemo(() => {
+    // Qué equipo tiene cada máquina, para avisar antes de chocar con el índice único.
+    const ligadas = new Map<string, string>();
+    for (const e of equipos) if (e.maquinaBcNo && e.id !== editandoId) ligadas.set(e.maquinaBcNo, e.codigo);
+    const lista = (maquinasBc ?? []).map((m) => {
+      const extra = [m.placa, m.bloqueada ? "bloqueada" : "", ligadas.has(m.no) ? `ya es de ${ligadas.get(m.no)}` : ""].filter(Boolean).join(" · ");
+      return { value: m.no, label: `${m.no} · ${m.nombre}${extra ? ` (${extra})` : ""}` };
+    });
+    // La ligada hoy siempre aparece, aunque BC no haya contestado.
+    if (form.maquinaBcNo && !lista.some((o) => o.value === form.maquinaBcNo)) lista.unshift({ value: form.maquinaBcNo, label: form.maquinaBcNo });
+    return lista;
+  }, [maquinasBc, equipos, editandoId, form.maquinaBcNo]);
 
   const sugerenciasTipo = useMemo(() => {
     const vistos = new Map<string, string>();
@@ -233,7 +271,7 @@ export default function EquiposPage() {
 
   function abrirEdicion(eq: Equipo) {
     setEditandoId(eq.id);
-    setForm({ ...EQUIPO_VACIO, ...eq, anio: eq.anio == null ? "" : String(eq.anio) } as unknown as FormularioEquipo);
+    setForm({ ...EQUIPO_VACIO, ...eq, anio: eq.anio == null ? "" : String(eq.anio), maquinaBcNo: eq.maquinaBcNo ?? "" } as unknown as FormularioEquipo);
     setPestana("general");
     setDrawerAbierto(true);
   }
@@ -492,6 +530,24 @@ export default function EquiposPage() {
                 helperText={!puedeEditarCampoEquipo(rol, "placa") && puedeEditar ? "Solo el administrador puede corregir este dato." : undefined}
               />
               <FormField label="Ubicación" value={form.ubicacion ?? ""} onChange={(e) => setForm({ ...form, ubicacion: e.target.value })} />
+              {editandoId && (
+                <div>
+                  <FormSelect
+                    label="Máquina en Business Central"
+                    value={form.maquinaBcNo}
+                    onChange={(e) => setForm({ ...form, maquinaBcNo: e.target.value })}
+                    options={opcionesMaquinaBc}
+                    placeholder={maquinasBc || errorMaquinasBc ? "Sin ligar" : "Cargando máquinas de BC…"}
+                  />
+                  <p className="ds-form-field__helper" style={{ margin: "4px 0 0" }}>
+                    {errorMaquinasBc
+                      ? errorMaquinasBc
+                      : !puedeEditarCampoEquipo(rol, "maquinaBcNo") && puedeEditar
+                        ? "Solo el administrador puede ligar la máquina."
+                        : "De aquí salen los repuestos y costos de la máquina en BC."}
+                  </p>
+                </div>
+              )}
             </SeccionForm>
           )}
 

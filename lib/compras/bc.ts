@@ -1136,6 +1136,115 @@ export async function bcMaquinas(): Promise<BcMaquina[]> {
   return refrescar();
 }
 
+// ─── MÁQUINAS PARA MANTENIMIENTO (ligar equipo ↔ máquina de BC) ────────────────
+// Lista del parque para el selector de Mantenimiento → Equipos. Va por la API
+// propia `inventory/machines` (AdelanteAPI, página 50248): sin los flowfields de
+// costos, contesta en ~1 s en vez del minuto de la página `Maquinaria`. Si esa API
+// fallara se cae a `bcMaquinas` (lenta, pero con caché de 12 h).
+// A diferencia de `bcMaquinas` trae también las BLOQUEADAS (marcadas): una máquina
+// dada de baja sigue teniendo su historial y se puede querer ligar igual.
+export type BcMaquinaParque = { no: string; nombre: string; placa?: string; bloqueada: boolean };
+const PARQUE_TTL_MS = 10 * 60_000;
+let parqueCache: { rows: BcMaquinaParque[]; exp: number } | null = null;
+
+export async function bcMaquinasParque(): Promise<BcMaquinaParque[]> {
+  if (parqueCache && parqueCache.exp > Date.now()) return parqueCache.rows;
+  let rows: BcMaquinaParque[];
+  try {
+    const crudas: Record<string, unknown>[] = await listCustom("inventory", "machines?$select=no,name,licensePlate,blocked");
+    rows = crudas
+      .map((m) => ({
+        no: String(m.no ?? "").trim(),
+        nombre: String(m.name ?? "").trim(),
+        placa: String(m.licensePlate ?? "").trim() || undefined,
+        bloqueada: m.blocked === true,
+      }))
+      .filter((m) => m.no)
+      .map((m) => ({ ...m, nombre: m.nombre || m.no }));
+  } catch (e) {
+    console.warn("BC machines API: se cae a la página Maquinaria", e);
+    rows = (await bcMaquinas()).map((m) => ({ no: m.no, nombre: m.nombre, placa: m.placa, bloqueada: false }));
+  }
+  rows.sort((a, b) => a.no.localeCompare(b.no));
+  if (rows.length) parqueCache = { rows, exp: Date.now() + PARQUE_TTL_MS };
+  return rows;
+}
+
+// ─── HISTORIAL DE UNA MÁQUINA (repuestos y costos) ─────────────────────────────
+// Movimientos de proyecto (Job Ledger Entry) con el N.º de máquina de Goom, por la
+// API `construction/jobLedgerEntries` (campo MachineNo desde AdelanteAPI 1.2.41.0).
+// Es la fuente única del historial por máquina:
+//   · la compra con Proyecto y máquina deja su movimiento de proyecto con la máquina
+//     (así fue hasta 1.2.40.0), y
+//   · desde 1.2.40.0 el repuesto se compra al almacén sin máquina y la máquina va en
+//     el CONSUMO (materialConsumptionOperations con machineNo).
+// No se suman las líneas de factura (postedInvoiceLines.machineNo): la misma compra
+// ya está en su movimiento de proyecto y se contaría dos veces.
+// Solo `Usage` (consumo/costo); `Sale` es facturación al cliente y no aplica.
+export type BcMovimientoMaquina = {
+  entryNo: number;
+  fecha: string | null;
+  documento: string;
+  /** Item = artículo (repuesto), Resource = recurso/mano de obra, G/L Account = cuenta. */
+  tipo: string;
+  codigo: string;
+  variante: string;
+  descripcion: string;
+  cantidad: number;
+  unidad: string;
+  costoUnitario: number;
+  costoTotal: number;
+  proyecto: string;
+  tarea: string;
+  almacen: string;
+  proveedor: string;
+};
+const HISTORIAL_TTL_MS = 5 * 60_000;
+const historialCache = new Map<string, { rows: BcMovimientoMaquina[]; exp: number }>();
+
+export async function bcMovimientosDeMaquina(machineNo: string): Promise<BcMovimientoMaquina[]> {
+  const no = machineNo.trim().toUpperCase();
+  if (!no) return [];
+  const enCache = historialCache.get(no);
+  if (enCache && enCache.exp > Date.now()) return enCache.rows;
+  const filtro = encodeURIComponent(`MachineNo eq '${odataStr(no)}' and EntryType eq 'Usage'`);
+  const campos = [
+    "EntryNo", "PostingDate", "DocumentNo", "Type", "No", "VariantCode", "Description", "Quantity",
+    "UnitOfMeasureCode", "UnitCostLCY", "TotalCostLCY", "JobNo", "JobTaskNo", "LocationCode", "GomJobVendorName",
+  ].join(",");
+  let crudas: Record<string, unknown>[];
+  try {
+    crudas = await listCustom("construction", `jobLedgerEntries?$filter=${filtro}&$select=${campos}`);
+  } catch (e) {
+    // Sin la 1.2.41.0 en el ambiente, BC contesta 400 porque no conoce MachineNo.
+    if (/MachineNo/i.test((e as Error).message)) {
+      throw new Error("Business Central todavía no tiene la versión de AdelanteAPI que trae la máquina en los movimientos (1.2.41.0).");
+    }
+    throw e;
+  }
+  const rows = crudas
+    .map((r): BcMovimientoMaquina => ({
+      entryNo: Number(r.EntryNo ?? 0),
+      fecha: r.PostingDate ? String(r.PostingDate) : null,
+      documento: String(r.DocumentNo ?? "").trim(),
+      tipo: String(r.Type ?? "").replace(/_x([0-9A-Fa-f]{4})_/g, (_m: string, h: string) => String.fromCharCode(parseInt(h, 16))).trim(),
+      codigo: String(r.No ?? "").trim(),
+      variante: String(r.VariantCode ?? "").trim(),
+      descripcion: String(r.Description ?? "").trim(),
+      cantidad: Number(r.Quantity ?? 0),
+      unidad: String(r.UnitOfMeasureCode ?? "").trim(),
+      costoUnitario: Number(r.UnitCostLCY ?? 0),
+      costoTotal: Number(r.TotalCostLCY ?? 0),
+      proyecto: String(r.JobNo ?? "").trim(),
+      tarea: String(r.JobTaskNo ?? "").trim(),
+      almacen: String(r.LocationCode ?? "").trim(),
+      proveedor: String(r.GomJobVendorName ?? "").trim(),
+    }))
+    .sort((a, b) => String(b.fecha ?? "").localeCompare(String(a.fecha ?? "")) || b.entryNo - a.entryNo);
+  historialCache.set(no, { rows, exp: Date.now() + HISTORIAL_TTL_MS });
+  return rows;
+}
+
 export type BcPostedReceiptLine = {
   documentNo: string;    // N.º de recepción registrada (albarán), p.ej. CR-000003
   lineNo: number;        // N.º de línea dentro de la recepción

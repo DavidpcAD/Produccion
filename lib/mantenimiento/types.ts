@@ -66,6 +66,8 @@ export interface Equipo {
   proximaFechaMantenimiento?: string;
   manuales?: ManualEquipo[];
   especificaciones?: EspecificacionEquipo[];
+  /** N.º de la máquina en Business Central (GomEqp Machine, MAQ00023…); null = sin ligar. */
+  maquinaBcNo?: string | null;
   creadoEn?: string;
 }
 

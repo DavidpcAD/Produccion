@@ -52,7 +52,8 @@ export function puede(rol: Rol | undefined, accion: Accion): boolean {
 
 // Dentro del formulario de Equipo, estos tres campos quedan solo para admin
 // (dato "legal"/identidad del equipo) aunque el rol tenga equipos.editar.
-export const CAMPOS_EQUIPO_SOLO_ADMIN = ["placa", "revisionTecnica", "numeroSerie"] as const;
+// maquinaBcNo: liga el equipo con su máquina de BC, de donde salen sus costos.
+export const CAMPOS_EQUIPO_SOLO_ADMIN = ["placa", "revisionTecnica", "numeroSerie", "maquinaBcNo"] as const;
 
 export function puedeEditarCampoEquipo(rol: Rol | undefined, campo: string): boolean {
   if (!puede(rol, "equipos.editar")) return false;
