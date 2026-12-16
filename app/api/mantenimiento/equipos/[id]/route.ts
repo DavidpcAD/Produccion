@@ -14,7 +14,7 @@ const COLUMNAS_EDITABLES = [
   "horometroActual", "estado", "ubicacion", "intervaloHorasPreventivo", "intervaloKilometrajePreventivo", "notas", "fotoId",
   "placa", "revisionTecnica", "fechaIngreso", "kilometraje", "combustible", "manuales",
   "filtroAceite", "filtroDiesel", "filtroAireAcondicionado", "llantasDelanteras", "llantasTraseras", "cilindraje",
-  "ultimaFechaMantenimiento", "proximaFechaMantenimiento", "especificaciones"
+  "ultimaFechaMantenimiento", "proximaFechaMantenimiento", "especificaciones", "maquinaBcNo"
 ];
 
 function valorParaColumna(nombre: string, valor: any): any {
@@ -26,6 +26,12 @@ function valorParaColumna(nombre: string, valor: any): any {
   }
   if (nombre === "manuales") {
     return aJsonONull(valor || []);
+  }
+  if (nombre === "maquinaBcNo") {
+    // N.º de máquina de BC (MAQ00023). Vacío = sin máquina: va NULL y no '' para que
+    // el índice único filtrado (WHERE maquinaBcNo IS NOT NULL) deje varios sin ligar.
+    const no = String(valor ?? "").trim().toUpperCase();
+    return no ? no.slice(0, 20) : null;
   }
   if (nombre === "especificaciones") {
     // Lista de { nombre, valor }: se limpian espacios y se descartan filas vacías.
@@ -64,6 +70,12 @@ export async function PATCH(peticion: Request, { params }: { params: Promise<{ i
     // solo admin los puede corregir, aunque un técnico pueda editar el resto.
     campos = campos.filter((k) => !(CAMPOS_EQUIPO_SOLO_ADMIN as readonly string[]).includes(k));
   }
+  if (campos.includes("maquinaBcNo")) {
+    // La columna llega con la migración 2026-12-16 (se aplica al arrancar). Sin ella,
+    // guardar el resto del equipo no puede fallar porque el formulario la manda.
+    const r = await ejecutar((request) => request.query("SELECT COL_LENGTH('mant.Equipos', 'maquinaBcNo') AS largo"));
+    if (r.recordset[0].largo == null) campos = campos.filter((k) => k !== "maquinaBcNo");
+  }
   if (!campos.length) return NextResponse.json({ ok: true }); // nada que actualizar, no es un error
 
   try {
@@ -79,6 +91,9 @@ export async function PATCH(peticion: Request, { params }: { params: Promise<{ i
     return NextResponse.json({ ok: true });
   } catch (err) {
     const error = err as ErrorSql;
+    if ((error.number === 2627 || error.number === 2601) && /maquinaBcNo/i.test(error.message)) {
+      return NextResponse.json({ error: "Esa máquina de Business Central ya está ligada a otro equipo." }, { status: 409 });
+    }
     if (error.number === 2627 || error.number === 2601) {
       return NextResponse.json({ error: "Ya existe otro equipo con ese código." }, { status: 409 });
     }

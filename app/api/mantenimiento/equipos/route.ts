@@ -44,20 +44,29 @@ function mapearFila(fila: FilaSql) {
     proximaFechaMantenimiento: String(fila.proximaFechaMantenimiento ?? ""),
     manuales: parsearJson(fila.manuales, []),
     especificaciones: parsearJson(fila.especificaciones, []),
+    // N.º de la máquina en BC (GomEqp Machine, MAQ00023…) o null si no está ligada.
+    maquinaBcNo: fila.maquinaBcNo ? String(fila.maquinaBcNo) : null,
     creadoEn: fila.creadoEn ? new Date(fila.creadoEn).toISOString() : undefined
   };
 }
 
-// especificaciones llega con la migración 2026-10-23_mantenimiento_especificaciones_equipo,
-// que en producción se aplica AL ARRANCAR la app. Hasta que exista la columna
-// (o si esa migración fallara) la lista de equipos no puede romperse: se pide
-// sin ella. Una vez que aparece se recuerda y no se vuelve a consultar.
-let hayColumnaEspecificaciones = false;
-async function existeColumnaEspecificaciones(): Promise<boolean> {
-  if (hayColumnaEspecificaciones) return true;
-  const r = await ejecutar((request) => request.query("SELECT COL_LENGTH('mant.Equipos', 'especificaciones') AS largo"));
-  hayColumnaEspecificaciones = r.recordset[0].largo != null;
-  return hayColumnaEspecificaciones;
+// Columnas que llegan con migraciones que en producción se aplican AL ARRANCAR la
+// app: especificaciones (2026-10-23_mantenimiento_especificaciones_equipo) y
+// maquinaBcNo (2026-12-16_mantenimiento_equipo_maquina_bc). Hasta que existan (o
+// si una migración fallara) la lista de equipos no puede romperse: se piden sin
+// ellas. Una vez que aparecen se recuerda y no se vuelve a consultar.
+const COLUMNAS_OPCIONALES = ["especificaciones", "maquinaBcNo"] as const;
+const columnasPresentes = new Set<string>();
+async function columnasOpcionalesPresentes(): Promise<string[]> {
+  if (columnasPresentes.size < COLUMNAS_OPCIONALES.length) {
+    const r = await ejecutar((request) =>
+      request.query(
+        "SELECT COL_LENGTH('mant.Equipos', 'especificaciones') AS especificaciones, COL_LENGTH('mant.Equipos', 'maquinaBcNo') AS maquinaBcNo"
+      )
+    );
+    for (const c of COLUMNAS_OPCIONALES) if (r.recordset[0][c] != null) columnasPresentes.add(c);
+  }
+  return COLUMNAS_OPCIONALES.filter((c) => columnasPresentes.has(c));
 }
 
 export async function GET() {
@@ -65,7 +74,7 @@ export async function GET() {
   if (auth.error) return auth.error;
 
   try {
-    const conEspecificaciones = await existeColumnaEspecificaciones();
+    const opcionales = await columnasOpcionalesPresentes();
     const resultado = await ejecutar((request) =>
       request.query(
         "SELECT id, codigo, nombre, tipo, marca, modelo, anio, numeroSerie, horometroActual, " +
@@ -73,7 +82,7 @@ export async function GET() {
           "fechaIngreso, kilometraje, combustible, filtroAceite, filtroDiesel, filtroAireAcondicionado, " +
           "llantasDelanteras, llantasTraseras, cilindraje, intervaloKilometrajePreventivo, " +
           "ultimaFechaMantenimiento, proximaFechaMantenimiento, manuales, creadoEn" +
-          (conEspecificaciones ? ", especificaciones" : "") +
+          opcionales.map((c) => ", " + c).join("") +
           " FROM mant.Equipos"
       )
     );
