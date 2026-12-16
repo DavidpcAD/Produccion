@@ -63,7 +63,8 @@ function RepuestosBcEquipo({ equipoId }: { equipoId: string }) {
 
   useEffect(() => {
     let vivo = true;
-    apiGet<HistorialBcEquipo>(`/api/mantenimiento/equipos/${equipoId}/historial-bc`)
+    // apiGet le antepone /api/mantenimiento/ (ver conBase): va /api/equipos/…, no la ruta completa.
+    apiGet<HistorialBcEquipo>(`/api/equipos/${equipoId}/historial-bc`)
       .then((d) => {
         if (!vivo) return;
         setH(d);
