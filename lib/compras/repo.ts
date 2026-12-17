@@ -1,7 +1,7 @@
 import { getPool, sql } from "./db";
 import { pedir } from "./pedir";
 import { etiquetaInterna, MOV_APROBACION_AUTOMATICA, motivoSinAprobacion } from "./helpers";
-import { exigirLargos } from "./largos";
+import { LARGO_TAREA, exigirLargos } from "./largos";
 import { bcDeepLinkPedido } from "./bc";
 import type { Movimiento, Orden, OrdenLinea, OrdenPreviaSubcontrato, OrdenSinAprobacion, Pedido, PedidoLinea, Prioridad, Recepcion, RecepcionLinea, ResultadoEdicionSubcontrato, Role, NotaCreditoLinea } from "./types";
 
@@ -278,7 +278,7 @@ export async function createPedido(input: NewPedidoDB): Promise<number> {
         // nunca se insertaba, así que ni el solicitante ni proveeduría lo volvían a ver.
         // La columna es nvarchar(255): se recorta para no romper el guardado entero.
         .input("notaCreador", sql.NVarChar(255), l.notas?.slice(0, 255) || null)
-        .input("taskNo", sql.NVarChar(15), l.taskNo ?? null)
+        .input("taskNo", sql.NVarChar(LARGO_TAREA), l.taskNo ?? null)
         .input("taskDescr", sql.NVarChar(150), l.taskDescr ?? null)
         .input("creadoPor", sql.NVarChar(100), input.usuario)
         .query(`INSERT dbo.PedidoCompraDet (idPedidoCompra,lineNum,descripcion,itemNo,variantCode,unitOfMeasureCode,locationCode,obra,quantitySolicitado,quantityOrdenado,notaCreador,taskNo,taskDescr,fechaCreacion,creadoPor)
@@ -365,7 +365,7 @@ export async function updatePedido(input: EditPedidoDB): Promise<void> {
         // nunca se insertaba, así que ni el solicitante ni proveeduría lo volvían a ver.
         // La columna es nvarchar(255): se recorta para no romper el guardado entero.
         .input("notaCreador", sql.NVarChar(255), l.notas?.slice(0, 255) || null)
-        .input("taskNo", sql.NVarChar(15), l.taskNo ?? null)
+        .input("taskNo", sql.NVarChar(LARGO_TAREA), l.taskNo ?? null)
         .input("taskDescr", sql.NVarChar(150), l.taskDescr ?? null)
         .input("creadoPor", sql.NVarChar(100), input.usuario)
         .query(`INSERT dbo.PedidoCompraDet (idPedidoCompra,lineNum,descripcion,itemNo,variantCode,unitOfMeasureCode,locationCode,obra,quantitySolicitado,quantityOrdenado,notaCreador,taskNo,taskDescr,fechaCreacion,creadoPor)
@@ -583,7 +583,7 @@ export async function updateSubcontrato(input: EditSubcontratoDB): Promise<Resul
         .input("obra", sql.NVarChar(50), l.obra ?? null)
         .input("quantitySolicitado", sql.Decimal(18, 4), l.cantidad)
         .input("notaCreador", sql.NVarChar(255), l.notas?.slice(0, 255) || null)
-        .input("taskNo", sql.NVarChar(15), l.taskNo ?? null)
+        .input("taskNo", sql.NVarChar(LARGO_TAREA), l.taskNo ?? null)
         .input("taskDescr", sql.NVarChar(150), l.taskDescr ?? null)
         .input("creadoPor", sql.NVarChar(100), input.usuario)
         .query(`INSERT dbo.PedidoCompraDet (idPedidoCompra,lineNum,descripcion,itemNo,unitOfMeasureCode,locationCode,obra,quantitySolicitado,quantityOrdenado,notaCreador,taskNo,taskDescr,fechaCreacion,creadoPor)
@@ -600,7 +600,7 @@ export async function updateSubcontrato(input: EditSubcontratoDB): Promise<Resul
         .input("quantity", sql.Decimal(18, 4), l.cantidad)
         .input("directUnitCost", sql.Decimal(18, 4), l.monto)
         .input("jobNo", sql.NVarChar(20), l.obra ?? null)
-        .input("taskNo", sql.NVarChar(15), l.taskNo ?? null)
+        .input("taskNo", sql.NVarChar(LARGO_TAREA), l.taskNo ?? null)
         .input("creadoPor", sql.NVarChar(100), input.usuario)
         .query(`INSERT dbo.OrdenCompraDet (idOrdenCompra,idPedidoCompraDet,lineNum,tipoLinea,descripcion,itemNo,unitOfMeasureCode,locationCode,quantity,quantityRecibida,quantityFacturada,directUnitCost,vatPct,lineDiscountPct,jobNo,taskNo,fechaCreacion,creadoPor)
                 VALUES (@idOrdenCompra,@idPedidoCompraDet,@lineNum,'articulo',@descripcion,@itemNo,@unitOfMeasureCode,'',@quantity,0,0,@directUnitCost,13,0,@jobNo,@taskNo,getdate(),@creadoPor)`);
@@ -949,7 +949,7 @@ export async function createOrden(input: NewOrdenDB): Promise<number> {
         .input("vatPct", sql.Decimal(9, 4), l.ivaPct)
         .input("lineDiscountPct", sql.Decimal(9, 4), l.descuentoPct ?? 0)
         .input("jobNo", sql.NVarChar(20), l.jobNo ?? null)
-        .input("taskNo", sql.NVarChar(15), l.taskNo ?? null)
+        .input("taskNo", sql.NVarChar(LARGO_TAREA), l.taskNo ?? null)
         // Cargo de producto: tipo (Item Charge de BC) + método de asignación. Sin esto,
         // el cargo se lanzaba a BC sin tipo y BC lo rechazaba ("El cargo no tiene tipo").
         .input("chargeNo", sql.NVarChar(20), l.chargeNo ?? null)

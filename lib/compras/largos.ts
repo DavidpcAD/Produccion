@@ -3,8 +3,8 @@
 // rechaza la llamada entera con el error 8016 ("Data type 0xE7 has an invalid data
 // length or metadata length"). Como es un error de la base, `mensajeParaCliente` lo
 // cambia por "No se pudo consultar la base de datos. Probá de nuevo", y la persona
-// reintenta sin saber que lo que sobra es texto (es la causa más probable de un
-// subcontrato que no se dejaba enviar; el 8016 se reprodujo en Sandbox con 501).
+// reintenta sin saber que lo que sobra es texto. Caso real: un subcontrato contra una
+// actividad de BC con código de 20 letras, cuando acá entraban 15.
 //
 // Acá viven los topes de dbo.PedidoCompra / dbo.PedidoCompraDet. La pantalla los usa
 // para el contador y para no dejar enviar; el servidor, para decir QUÉ campo se pasó y
@@ -17,6 +17,9 @@
 export const LARGO_COMENTARIO = 500;
 /** PedidoCompraDet.descripcion: en un subcontrato, el alcance que se escribe a mano. */
 export const LARGO_ALCANCE = 250;
+/** El código de la actividad: "Job Task No." es Code[20] en BC. Era 15 hasta el 16 dic
+ *  2026, y la actividad "MANTENIMIENTO GENERA" de PD-AD-LOC (20) no se podía guardar. */
+export const LARGO_TAREA = 20;
 
 const miles = new Intl.NumberFormat("es-CR");
 /** "620 caracteres y el máximo es 500: sobran 120" */
@@ -56,7 +59,7 @@ export function exigirLargos(s: Solicitud): void {
     revisar(l.unidad, 20, `La unidad${cual}`, soporte);
     revisar(l.almacen, 20, `El almacén${cual}`, soporte);
     revisar(l.obra, 50, `La obra${cual}`, soporte);
-    revisar(l.taskNo, 15, `El código de la actividad${cual}`, soporte);
+    revisar(l.taskNo, LARGO_TAREA, `El código de la actividad${cual}`, soporte);
     revisar(l.taskDescr, 150, `El nombre de la actividad${cual}`, soporte);
   }
 }

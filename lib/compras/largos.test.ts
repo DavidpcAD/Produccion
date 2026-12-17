@@ -31,7 +31,12 @@ test("el alcance largo dice en qué línea", () => {
 });
 
 test("un código de BC que no entra manda a soporte con el campo", () => {
-  assert.match(mensaje(() => exigirLargos({ lineas: [{ ...linea, taskNo: "x".repeat(16) }] })), /actividad de la línea S24-0088.*Avisá a soporte/);
+  assert.match(mensaje(() => exigirLargos({ lineas: [{ ...linea, taskNo: "x".repeat(21) }] })), /actividad de la línea S24-0088.*Avisá a soporte/);
+});
+
+test("un código de actividad de 20 letras, el máximo de BC, entra", () => {
+  // PD-AD-LOC, 15 dic 2026: con el tope en 15 este subcontrato no se guardaba nunca.
+  exigirLargos({ notas: "ok", lineas: [{ ...linea, taskNo: "MANTENIMIENTO GENERA" }] });
 });
 
 test("campos vacíos, nulos o sin líneas no fallan", () => {
