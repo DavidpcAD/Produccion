@@ -52,6 +52,72 @@ const fechaBc = (iso: string | null) =>
   iso ? new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString("es-CR", { day: "numeric", month: "short", year: "numeric" }) : "—";
 const TIPO_BC: Record<string, string> = { Item: "Repuesto", Resource: "Recurso", "G/L Account": "Cuenta" };
 
+async function loadXLSX(): Promise<typeof import("xlsx")> {
+  const m = await import("xlsx");
+  return ((m as unknown as { default?: typeof import("xlsx") }).default ?? m) as typeof import("xlsx");
+}
+
+// Excel con TODOS los costos que BC tiene cargados a la máquina (no solo
+// repuestos): hoja "Costos" con cada movimiento y hoja "Resumen" por tipo.
+async function descargarCostosBc(h: HistorialBcEquipo) {
+  const XLSX = await loadXLSX();
+  const maq = h.maquinaBc!;
+  const filas = [...h.movimientos].sort((a, b) => (a.fecha ?? "").localeCompare(b.fecha ?? "") || a.entryNo - b.entryNo);
+  const detalle: (string | number | Date | null)[][] = [
+    ["Fecha", "Tipo", "Código", "Variante", "Descripción", "Cantidad", "Unidad", "Costo unitario", "Costo total", "Documento", "Proyecto", "Tarea", "Almacén", "Proveedor", "Mov. BC"]
+  ];
+  for (const m of filas) {
+    detalle.push([
+      m.fecha ? new Date(`${m.fecha.slice(0, 10)}T12:00:00`) : null,
+      TIPO_BC[m.tipo] ?? m.tipo,
+      m.codigo,
+      m.variante,
+      m.descripcion,
+      m.cantidad,
+      m.unidad,
+      m.costoUnitario,
+      m.costoTotal,
+      m.documento,
+      m.proyecto,
+      m.tarea,
+      m.almacen,
+      m.proveedor,
+      m.entryNo
+    ]);
+  }
+  const total = filas.reduce((t, m) => t + m.costoTotal, 0);
+  detalle.push([null, "Total", null, null, null, null, null, null, total]);
+  const hojaDetalle = XLSX.utils.aoa_to_sheet(detalle, { cellDates: true, dateNF: "dd/mm/yyyy" });
+  hojaDetalle["!cols"] = [12, 10, 14, 10, 44, 10, 8, 14, 14, 16, 14, 12, 10, 30, 10].map((wch) => ({ wch }));
+  hojaDetalle["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: filas.length, c: 14 } }) };
+
+  const porTipo = new Map<string, { n: number; costo: number }>();
+  for (const m of filas) {
+    const t = TIPO_BC[m.tipo] ?? m.tipo;
+    const acc = porTipo.get(t) ?? { n: 0, costo: 0 };
+    acc.n += 1;
+    acc.costo += m.costoTotal;
+    porTipo.set(t, acc);
+  }
+  const resumen: (string | number)[][] = [
+    ["Equipo", `${h.equipo.codigo} · ${h.equipo.nombre}`],
+    ["Máquina en BC", `${maq.no}${maq.nombre ? ` · ${maq.nombre}` : ""}`],
+    ["Consultado", new Date(h.actualizado).toLocaleString("es-CR")],
+    [],
+    ["Tipo", "Movimientos", "Costo total"],
+    ...[...porTipo.entries()].map(([t, v]) => [t, v.n, v.costo]),
+    ["Total", filas.length, total]
+  ];
+  const hojaResumen = XLSX.utils.aoa_to_sheet(resumen);
+  hojaResumen["!cols"] = [{ wch: 16 }, { wch: 48 }, { wch: 16 }];
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, hojaDetalle, "Costos");
+  XLSX.utils.book_append_sheet(wb, hojaResumen, "Resumen");
+  const hoy = new Date().toLocaleDateString("en-CA");
+  XLSX.writeFile(wb, `costos-bc_${h.equipo.codigo || maq.no}_${maq.no}_${hoy}.xlsx`);
+}
+
 // Lo que Business Central tiene cargado al N.º de máquina del equipo (movimientos
 // de proyecto, AdelanteAPI 1.2.41.0). Con su propio pedido: BC puede tardar o
 // fallar y el resto de la ficha no tiene que esperarlo.
@@ -60,6 +126,7 @@ function RepuestosBcEquipo({ equipoId }: { equipoId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [vuelta, setVuelta] = useState(0);
   const [filtro, setFiltro] = useState("repuestos");
+  const [descargando, setDescargando] = useState(false);
 
   useEffect(() => {
     let vivo = true;
@@ -137,7 +204,25 @@ function RepuestosBcEquipo({ equipoId }: { equipoId: string }) {
         <Pill tone="gray">{`${h.resumen.repuestos.toLocaleString("es-CR")} ${h.resumen.repuestos === 1 ? "repuesto" : "repuestos"}`}</Pill>
         <Pill tone="gray">{`${colones(h.resumen.costoRepuestos)} en repuestos`}</Pill>
         <Pill tone="gray">{`${colones(h.resumen.costoTotal)} costo total`}</Pill>
+        {h.movimientos.length > 0 && (
+          <div style={{ marginLeft: "auto" }}>
+            <Button
+              label={descargando ? "Generando..." : "Descargar Excel"}
+              color="white"
+              size="sm"
+              state={descargando ? "disabled" : "standard"}
+              onClick={() => {
+                if (descargando) return;
+                setDescargando(true);
+                descargarCostosBc(h)
+                  .catch((e: Error) => setError(`No se pudo generar el Excel: ${e.message}`))
+                  .finally(() => setDescargando(false));
+              }}
+            />
+          </div>
+        )}
       </div>
+      {error && <div style={{ color: "var(--ds-color-red-200)", marginBottom: "var(--ds-space-3)" }}>{error}</div>}
       {h.movimientos.length > repuestos.length && (
         <div style={{ marginBottom: "var(--ds-space-3)" }}>
           <FilterChips
