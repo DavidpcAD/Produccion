@@ -201,6 +201,35 @@ export default function EquiposPage() {
   const rol = usuario?.rol;
   const puedeEditar = puede(rol, "equipos.editar");
   const puedeRegistrarLectura = puede(rol, "equipos.registrarLectura");
+  const [descargandoCostos, setDescargandoCostos] = useState(false);
+
+  // Excel general: una hoja por equipo ligado a BC con todos sus costos. Lo arma el
+  // servidor (una consulta a BC por máquina), así que puede tardar un rato.
+  async function descargarCostosBc() {
+    if (descargandoCostos) return;
+    setDescargandoCostos(true);
+    try {
+      const r = await fetch("/api/mantenimiento/costos-bc", { cache: "no-store" });
+      if (!r.ok) {
+        const cuerpo = await r.json().catch(() => null);
+        throw new Error(cuerpo?.error || `Error ${r.status} al generar el Excel.`);
+      }
+      const nombre = /filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") ?? "")?.[1] ?? "costos-bc-equipos.xlsx";
+      const url = URL.createObjectURL(await r.blob());
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = nombre;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      const conError = Number(r.headers.get("X-Equipos-Con-Error") ?? 0);
+      if (conError > 0) toast.error(`Listo, pero ${conError} ${conError === 1 ? "equipo no se pudo" : "equipos no se pudieron"} leer de BC: está en la hoja Resumen.`);
+      else toast.exito("Excel de costos descargado.");
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setDescargandoCostos(false);
+    }
+  }
 
   const [busqueda, setBusqueda] = useState("");
   const [filtroEstado, setFiltroEstado] = useState("todos");
@@ -426,7 +455,17 @@ export default function EquiposPage() {
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--ds-space-5)" }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--ds-space-3)" }}>
         <h1 style={{ fontSize: "var(--ds-font-size-heading)", margin: 0 }}>Equipos</h1>
-        {puedeEditar && <Button label="Nuevo equipo" color="green" layout="icon-left" icon="plus" onClick={abrirNuevo} />}
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--ds-space-3)", flexWrap: "wrap" }}>
+          {rol && rol !== "operador" && (
+            <Button
+              label={descargandoCostos ? "Generando Excel..." : "Descargar costos BC"}
+              color="white"
+              state={descargandoCostos ? "disabled" : "standard"}
+              onClick={descargarCostosBc}
+            />
+          )}
+          {puedeEditar && <Button label="Nuevo equipo" color="green" layout="icon-left" icon="plus" onClick={abrirNuevo} />}
+        </div>
       </div>
 
       <EstadoCarga cargando={cargando} error={errorCarga} />
