@@ -4,7 +4,9 @@ import { traerTodasLasPostventasAH4 } from './postventa-h4';
 
 /**
  * Corrida de fondo: cada 30 minutos pasa al catálogo de H4 las casas nuevas de las
- * obras Postventa (PV-*) de BC. Ver lib/partidas/postventa-h4.ts.
+ * obras Postventa (PV-*) de BC, y las que no tienen ninguna cuadrilla las pasa al
+ * frente de las cuadrillas de postventa para que les salgan en el celular. Ver
+ * lib/partidas/postventa-h4.ts.
  *
  * La arranca instrumentation.ts, SOLO en producción: en local el proceso apunta a
  * SBX y al Sandbox de BC, que tienen otras casas. Se apaga con
@@ -28,9 +30,14 @@ async function corrida() {
   corriendo = true;
   try {
     const { resultados, errores } = await traerTodasLasPostventasAH4();
-    const conCasas = resultados.filter((r) => r.casasNuevas.length > 0);
+    const conCasas = resultados.filter((r) => r.casasNuevas.length > 0 || r.casasAsignadas.length > 0);
     for (const r of conCasas) {
-      console.log(`[postventa-h4] ${r.pv}: ${r.casasNuevas.length} casa(s) nueva(s) en H4: ${r.casasNuevas.join(', ')}`);
+      if (r.casasNuevas.length > 0) {
+        console.log(`[postventa-h4] ${r.pv}: ${r.casasNuevas.length} casa(s) nueva(s) en H4: ${r.casasNuevas.join(', ')}`);
+      }
+      if (r.casasAsignadas.length > 0) {
+        console.log(`[postventa-h4] ${r.pv}: ${r.casasAsignadas.length} casa(s) asignada(s) a ${r.cuadrillasPostventa.join(', ')}: ${r.casasAsignadas.join(', ')}`);
+      }
     }
     for (const e of errores) console.error(`[postventa-h4] ${e}`);
     if (conCasas.length > 0) {
@@ -42,7 +49,13 @@ async function corrida() {
         idEntidad: 0,
         detalleNuevo: {
           origen: 'automatico',
-          postventas: conCasas.map((r) => ({ pv: r.pv, casas: r.casasNuevas, bloques: r.bloquesNuevos })),
+          postventas: conCasas.map((r) => ({
+            pv: r.pv,
+            casas: r.casasNuevas,
+            bloques: r.bloquesNuevos,
+            asignadas: r.casasAsignadas,
+            cuadrillas: r.cuadrillasPostventa,
+          })),
         },
       });
     }
