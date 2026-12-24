@@ -1,20 +1,20 @@
 // Arma el libro de Excel de costos de BC por equipo a partir de lo ya consultado.
 // Aparte de costos-bc-excel.ts (que va a la base y a BC) para poder probarlo solo.
 import * as XLSX from 'xlsx';
-import type { BcMovimientoMaquina } from '../compras/bc.ts';
+import { CLASES_COSTO, nombreClase, totalesPorClase, type MovimientoClasificado } from './clases-costo.ts';
 
-const TIPO_BC: Record<string, string> = { Item: 'Repuesto', Resource: 'Recurso', 'G/L Account': 'Cuenta' };
+const TIPO_BC: Record<string, string> = { Item: 'Artículo', Resource: 'Recurso', 'G/L Account': 'Cuenta' };
 const ENCABEZADO = [
-  'Fecha', 'Tipo', 'Código', 'Variante', 'Descripción', 'Cantidad', 'Unidad', 'Costo unitario', 'Costo total',
+  'Fecha', 'Clase', 'Tipo', 'Código', 'Variante', 'Descripción', 'Cantidad', 'Unidad', 'Costo unitario', 'Costo total',
   'Documento', 'Proyecto', 'Tarea', 'Almacén', 'Proveedor', 'Mov. BC',
 ];
-const ANCHOS = [12, 10, 14, 10, 44, 10, 8, 14, 14, 16, 14, 12, 10, 30, 10];
+const ANCHOS = [12, 15, 10, 14, 10, 44, 10, 8, 14, 14, 16, 14, 12, 10, 30, 10];
 
 export interface ResultadoEquipoBc {
   codigo: string;
   nombre: string;
   maquinaBcNo: string;
-  movimientos: BcMovimientoMaquina[];
+  movimientos: MovimientoClasificado[];
   /** != null: BC no contestó para esa máquina (movimientos queda vacío). */
   error: string | null;
 }
@@ -44,10 +44,10 @@ function hojaEquipo(r: Resultado): XLSX.WorkSheet {
     ...cabecera,
     ENCABEZADO,
     ...filas.map((m) => [
-      fecha(m.fecha), TIPO_BC[m.tipo] ?? m.tipo, m.codigo, m.variante, m.descripcion, m.cantidad, m.unidad,
+      fecha(m.fecha), nombreClase(m.clase), TIPO_BC[m.tipo] ?? m.tipo, m.codigo, m.variante, m.descripcion, m.cantidad, m.unidad,
       m.costoUnitario, m.costoTotal, m.documento, m.proyecto, m.tarea, m.almacen, m.proveedor, m.entryNo,
     ]),
-    filas.length ? [null, 'Total', null, null, null, null, null, null, total] : ['BC no tiene costos cargados a esta máquina.'],
+    filas.length ? [null, 'Total', null, null, null, null, null, null, null, total] : ['BC no tiene costos cargados a esta máquina.'],
   ];
   const hoja = XLSX.utils.aoa_to_sheet(datos, { cellDates: true, dateNF: 'dd/mm/yyyy' });
   hoja['!cols'] = ANCHOS.map((wch) => ({ wch }));
@@ -57,37 +57,36 @@ function hojaEquipo(r: Resultado): XLSX.WorkSheet {
   return hoja;
 }
 
-export function armarLibroCostosBc(resultados: Resultado[], consultado: Date = new Date()): XLSX.WorkBook {
+export function armarLibroCostosBc(resultados: Resultado[], consultado: Date = new Date(), categoriasLeidas = true): XLSX.WorkBook {
   const usados = new Set<string>(['resumen']);
   const nombres = resultados.map((r) => nombreHoja(r.codigo || r.maquinaBcNo, usados));
 
   const resumen: (string | number | Date | null)[][] = [
     [`Costos en Business Central por equipo · consultado ${consultado.toLocaleString('es-CR', { timeZone: 'America/Costa_Rica' })}`],
-    [],
-    ['Código', 'Equipo', 'Máquina BC', 'Hoja', 'Movimientos', 'Repuestos', 'Costo repuestos', 'Costo total', 'Último movimiento', 'Nota'],
+    categoriasLeidas ? [] : ['Business Central no dio las categorías de los artículos: las reglas por categoría no se aplicaron en este archivo.'],
+    ['Código', 'Equipo', 'Máquina BC', 'Hoja', 'Movimientos', ...CLASES_COSTO.map((c) => c.nombre), 'Costo total', 'Último movimiento', 'Nota'],
   ];
   let granTotal = 0;
-  let granRepuestos = 0;
+  const granClases = CLASES_COSTO.map(() => 0);
   resultados.forEach((r, i) => {
     if (r.error != null) {
-      resumen.push([r.codigo, r.nombre, r.maquinaBcNo, nombres[i], null, null, null, null, null, `Error: ${r.error}`]);
+      resumen.push([r.codigo, r.nombre, r.maquinaBcNo, nombres[i], null, ...CLASES_COSTO.map(() => null), null, null, `Error: ${r.error}`]);
       return;
     }
-    const items = r.movimientos.filter((m) => m.tipo === 'Item');
-    const costoRep = items.reduce((t, m) => t + m.costoTotal, 0);
+    const porClase = totalesPorClase(r.movimientos).map((t) => t.costo);
     const costo = r.movimientos.reduce((t, m) => t + m.costoTotal, 0);
     const ultimo = r.movimientos.reduce<string | null>((u, m) => (m.fecha && (!u || m.fecha > u) ? m.fecha : u), null);
     granTotal += costo;
-    granRepuestos += costoRep;
-    resumen.push([r.codigo, r.nombre, r.maquinaBcNo, nombres[i], r.movimientos.length, items.length, costoRep, costo, fecha(ultimo), null]);
+    porClase.forEach((c, k) => { granClases[k] += c; });
+    resumen.push([r.codigo, r.nombre, r.maquinaBcNo, nombres[i], r.movimientos.length, ...porClase, costo, fecha(ultimo), null]);
   });
-  resumen.push([null, 'Total', null, null, null, null, granRepuestos, granTotal]);
+  resumen.push([null, 'Total', null, null, null, ...granClases, granTotal]);
 
   const wb = XLSX.utils.book_new();
   const hojaResumen = XLSX.utils.aoa_to_sheet(resumen, { cellDates: true, dateNF: 'dd/mm/yyyy' });
-  hojaResumen['!cols'] = [10, 44, 12, 12, 12, 10, 16, 16, 16, 50].map((wch) => ({ wch }));
+  hojaResumen['!cols'] = [10, 44, 12, 12, 12, ...CLASES_COSTO.map(() => 15), 16, 16, 50].map((wch) => ({ wch }));
   if (resultados.length) {
-    hojaResumen['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 2, c: 0 }, e: { r: 2 + resultados.length, c: 9 } }) };
+    hojaResumen['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 2, c: 0 }, e: { r: 2 + resultados.length, c: resumen[2].length - 1 } }) };
   }
   XLSX.utils.book_append_sheet(wb, hojaResumen, 'Resumen');
   resultados.forEach((r, i) => XLSX.utils.book_append_sheet(wb, hojaEquipo(r), nombres[i]));

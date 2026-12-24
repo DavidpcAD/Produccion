@@ -5,12 +5,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as XLSX from "xlsx";
 import { armarLibroCostosBc, type ResultadoEquipoBc } from "./costos-bc-libro.ts";
-import type { BcMovimientoMaquina } from "../compras/bc.ts";
+import type { MovimientoClasificado } from "./clases-costo.ts";
 
-const mov = (p: Partial<BcMovimientoMaquina>): BcMovimientoMaquina => ({
+const mov = (p: Partial<MovimientoClasificado>): MovimientoClasificado => ({
   entryNo: 1, fecha: "2026-11-03", documento: "CONS-1", tipo: "Item", codigo: "FIL-01", variante: "",
   descripcion: "Filtro de aceite", cantidad: 2, unidad: "UND", costoUnitario: 5000, costoTotal: 10000,
-  proyecto: "P-1", tarea: "T-1", almacen: "MAQ", proveedor: "", ...p,
+  proyecto: "P-1", tarea: "T-1", almacen: "MAQ", proveedor: "",
+  categoria: null, clase: "mantenimiento", origen: "base", ...p,
 });
 
 function releer(resultados: ResultadoEquipoBc[]) {
@@ -23,7 +24,7 @@ test("una hoja por equipo más el resumen, con totales y fechas como fecha", () 
     {
       codigo: "CAM-06", nombre: "Camión VW", maquinaBcNo: "MAQ00023", error: null,
       movimientos: [
-        mov({ entryNo: 2, fecha: "2026-12-01", tipo: "Resource", descripcion: "Mecánico", costoTotal: 3000 }),
+        mov({ entryNo: 2, fecha: "2026-12-01", tipo: "Resource", clase: "operador", descripcion: "Operario", costoTotal: 3000 }),
         mov({ entryNo: 1 }),
       ],
     },
@@ -35,14 +36,15 @@ test("una hoja por equipo más el resumen, con totales y fechas como fecha", () 
   assert.equal(cam[3][0], "Fecha");
   // ordenado por fecha: el del 3/11 va primero aunque venga segundo
   assert.ok(cam[4][0] instanceof Date);
-  assert.equal(cam[4][4], "Filtro de aceite");
-  assert.equal(cam[5][1], "Recurso");
-  assert.deepEqual([cam[6][1], cam[6][8]], ["Total", 13000]);
+  assert.equal(cam[4][5], "Filtro de aceite");
+  assert.deepEqual([cam[5][1], cam[5][2]], ["Operador", "Recurso"]);
+  assert.deepEqual([cam[6][1], cam[6][9]], ["Total", 13000]);
 
   const res = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets.Resumen, { header: 1, raw: true });
-  assert.deepEqual(res[3].slice(0, 8), ["CAM-06", "Camión VW", "MAQ00023", "CAM-06", 2, 1, 10000, 13000]);
+  assert.deepEqual(res[2].slice(5, 12), ["Posesión", "Operador", "Combustible", "Mantenimiento", "Mejoras", "Sin clasificar", "Costo total"]);
+  assert.deepEqual(res[3].slice(0, 12), ["CAM-06", "Camión VW", "MAQ00023", "CAM-06", 2, 0, 3000, 0, 10000, 0, 0, 13000]);
   assert.equal(res[4][4], 0);
-  assert.deepEqual([res[5][1], res[5][6], res[5][7]], ["Total", 10000, 13000]);
+  assert.deepEqual([res[5][1], res[5][8], res[5][11]], ["Total", 10000, 13000]);
 
   const grua = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets["GRUA-01"], { header: 1, raw: true });
   assert.match(String(grua.at(-1)?.[0]), /no tiene costos/);
@@ -54,8 +56,8 @@ test("si BC falla en una máquina, el resto sale y el error queda en su hoja y e
     { codigo: "CAM-03", nombre: "JAC", maquinaBcNo: "MAQ00020", error: null, movimientos: [mov({})] },
   ]);
   const res = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets.Resumen, { header: 1, raw: true });
-  assert.match(String(res[3][9]), /Error: timeout/);
-  assert.equal(res[4][7], 10000);
+  assert.match(String(res[3][13]), /Error: timeout/);
+  assert.equal(res[4][11], 10000);
   const cam1 = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets["CAM-01"], { header: 1, raw: true });
   assert.match(String(cam1.at(-1)?.[0]), /timeout/);
 });
