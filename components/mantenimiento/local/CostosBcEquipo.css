@@ -1,0 +1,68 @@
+.mnt-costos__bloque { margin-bottom: var(--ds-space-4); }
+.mnt-costos__cabeza { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--ds-space-3); }
+
+.mnt-costos__tarjetas { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--ds-space-3); }
+.mnt-costos__tarjeta { border: 1px solid var(--ds-color-gray-200); border-radius: var(--ds-radius-lg); padding: var(--ds-space-4); min-width: 0; }
+.mnt-costos__tarjeta--total { background: var(--ds-color-black); border-color: var(--ds-color-black); color: var(--ds-color-white); }
+.mnt-costos__rotulo,
+.mnt-costos__detalle { font-size: var(--ds-font-size-body-sm); color: var(--ds-color-gray-400); }
+.mnt-costos__tarjeta--total .mnt-costos__rotulo,
+.mnt-costos__tarjeta--total .mnt-costos__detalle { color: rgba(255, 255, 255, 0.75); }
+.mnt-costos__monto { font-size: var(--ds-font-size-subtitle); font-weight: var(--ds-font-weight-semibold); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.mnt-costos__tarjeta--total .mnt-costos__monto { color: var(--ds-color-green-100); }
+
+.mnt-costos__paneles { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--ds-space-5); align-items: start; }
+
+.mnt-costos__clase {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1.4fr) minmax(40px, 1fr) minmax(90px, auto) 56px;
+  align-items: center;
+  gap: var(--ds-space-3);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--ds-space-1) var(--ds-space-2);
+  border: 0;
+  border-bottom: 1px solid var(--ds-color-gray-100);
+  background: none;
+  color: var(--ds-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.mnt-costos__clase:hover { background: var(--ds-color-gray-100); }
+.mnt-costos__clase[aria-pressed="true"] { background: var(--ds-color-gray-100); box-shadow: inset 3px 0 0 var(--ds-text); }
+.mnt-costos__muestra { width: 12px; height: 12px; border-radius: 3px; }
+.mnt-costos__pista { height: 8px; border-radius: 4px; background: var(--ds-color-gray-100); overflow: hidden; }
+.mnt-costos__clase:hover .mnt-costos__pista,
+.mnt-costos__clase[aria-pressed="true"] .mnt-costos__pista { background: var(--ds-color-gray-200); }
+.mnt-costos__pista > span { display: block; height: 100%; border-radius: 4px; }
+.mnt-costos__numero { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.mnt-costos__meses { display: flex; align-items: flex-end; gap: var(--ds-space-1); height: 150px; margin-top: var(--ds-space-3); }
+.mnt-costos__mes { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 4px; }
+.mnt-costos__barra { width: 100%; max-width: 32px; border-radius: var(--ds-radius-sm) var(--ds-radius-sm) 0 0; background: var(--ds-color-green-100); }
+.mnt-costos__mes-nombre { font-size: 11px; color: var(--ds-color-gray-400); white-space: nowrap; }
+
+.mnt-costos__etiqueta {
+  display: inline-flex; align-items: center; gap: var(--ds-space-2);
+  min-height: 36px; padding: 0 var(--ds-space-3);
+  border: 1px solid var(--ds-color-gray-200); border-radius: var(--ds-radius-xl);
+  background: var(--ds-surface); color: var(--ds-text);
+  font: inherit; font-size: var(--ds-font-size-body-sm); white-space: nowrap; cursor: pointer;
+}
+.mnt-costos__etiqueta:disabled { cursor: default; }
+.mnt-costos__etiqueta:not(:disabled):hover { border-color: var(--ds-text); }
+
+.mnt-costos__opcion { display: flex; gap: var(--ds-space-2); align-items: flex-start; min-height: 32px; cursor: pointer; }
+.mnt-costos__opcion input { margin-top: 4px; }
+
+@media (max-width: 900px) {
+  .mnt-costos__tarjetas { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mnt-costos__paneles { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .mnt-costos__clase { grid-template-columns: 12px minmax(0, 1fr) auto 48px; gap: var(--ds-space-2); }
+  .mnt-costos__pista { display: none; }
+  .mnt-costos__tarjeta { padding: var(--ds-space-3); }
+  .mnt-costos__monto { font-size: var(--ds-font-size-body-md); }
+}

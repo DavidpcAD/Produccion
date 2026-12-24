@@ -10,6 +10,7 @@ import * as XLSX from 'xlsx';
 import { armarLibroCostosBc, type ResultadoEquipoBc } from './costos-bc-libro';
 import { getDb } from '@/lib/db';
 import { bcMovimientosDeMaquina } from '@/lib/compras/bc';
+import { cargarClasificador, type Clasificador } from './clases-costo-db';
 
 const A_LA_VEZ = 4;
 interface EquipoLigado {
@@ -34,7 +35,7 @@ async function equiposLigados(): Promise<EquipoLigado[]> {
   }));
 }
 
-async function consultarTodos(equipos: EquipoLigado[]): Promise<Resultado[]> {
+async function consultarTodos(equipos: EquipoLigado[], clasificador: Clasificador): Promise<Resultado[]> {
   const resultados: Resultado[] = new Array(equipos.length);
   let siguiente = 0;
   async function trabajador() {
@@ -42,7 +43,7 @@ async function consultarTodos(equipos: EquipoLigado[]): Promise<Resultado[]> {
       const i = siguiente++;
       const e = equipos[i];
       try {
-        resultados[i] = { ...e, movimientos: await bcMovimientosDeMaquina(e.maquinaBcNo), error: null };
+        resultados[i] = { ...e, movimientos: clasificador.clasificar(await bcMovimientosDeMaquina(e.maquinaBcNo)), error: null };
       } catch (err) {
         console.error('costos BC de la máquina', e.maquinaBcNo, err);
         resultados[i] = { ...e, movimientos: [], error: (err as Error).message || 'No se pudo leer de Business Central.' };
@@ -54,7 +55,8 @@ async function consultarTodos(equipos: EquipoLigado[]): Promise<Resultado[]> {
 }
 
 export async function excelCostosBc(): Promise<{ archivo: Buffer; equipos: number; conError: number }> {
-  const resultados = await consultarTodos(await equiposLigados());
-  const archivo = XLSX.write(armarLibroCostosBc(resultados), { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+  const [equipos, clasificador] = await Promise.all([equiposLigados(), cargarClasificador()]);
+  const resultados = await consultarTodos(equipos, clasificador);
+  const archivo = XLSX.write(armarLibroCostosBc(resultados, new Date(), clasificador.categoriasLeidas), { type: 'buffer', bookType: 'xlsx' }) as Buffer;
   return { archivo, equipos: resultados.length, conError: resultados.filter((r) => r.error != null).length };
 }

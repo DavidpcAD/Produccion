@@ -1,10 +1,11 @@
 // Repuestos y costos que Business Central tiene cargados a la máquina del equipo
 // (su N.º de máquina de Goom, mant.Equipos.maquinaBcNo). Lo usa la ficha del
-// equipo, sección "Repuestos en Business Central". Solo consulta.
+// equipo, sección "Costos en Business Central". Cada movimiento va con su clase de
+// costo (lib/mantenimiento/clases-costo.ts). Solo consulta.
 import { NextResponse } from "next/server";
 import { requerirUsuario } from "@/lib/mantenimiento/auth";
 import { equiposAutorizadosDe } from "@/lib/mantenimiento/autorizacionEquipos";
-import { historialBcDeEquipo } from "@/lib/movil/historial-bc";
+import { historialBcClasificado } from "@/lib/mantenimiento/clases-costo-db";
 import { ErrorTaller } from "@/lib/movil/taller";
 
 export const runtime = "nodejs";
@@ -22,7 +23,7 @@ export async function GET(_peticion: Request, { params }: { params: Promise<{ id
     if (!permitidos.has(id.toUpperCase())) return NextResponse.json({ error: "No tenés autorización para ese equipo." }, { status: 403 });
   }
   try {
-    const historial = await historialBcDeEquipo(id);
+    const historial = await historialBcClasificado(id);
     if (!historial) return NextResponse.json({ error: "Ese equipo no existe." }, { status: 404 });
     return NextResponse.json(historial, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useAppStore } from "@/lib/mantenimiento/store";
 import { Table, Pill, type ColumnaTabla } from "@/components/mantenimiento/local/Table";
@@ -16,24 +16,9 @@ import { horasRestantesSimple, kilometrosRestantesSimple, toneRestante, diasHast
 import { puede } from "@/lib/mantenimiento/permisos";
 import { apiGet, apiPost, apiPatch, apiDelete, aplanarDocs } from "@/lib/mantenimiento/api";
 import type { ChecklistDiarioItem, EspecificacionEquipo, InspeccionDiaria, MovimientoRepuesto, OrdenTrabajo, Repuesto } from "@/lib/mantenimiento/types";
-import type { HistorialBcEquipo } from "@/lib/movil/historial-bc";
-import type { BcMovimientoMaquina } from "@/lib/compras/bc";
-import { FilterChips } from "@/components/mantenimiento/local/FilterChips";
+import { Seccion } from "@/components/mantenimiento/local/Seccion";
+import { CostosBcEquipo } from "@/components/mantenimiento/local/CostosBcEquipo";
 
-
-function Seccion({ titulo, subtitulo, children, id }: { titulo: string; subtitulo?: string; children: ReactNode; id?: string }) {
-  return (
-    <div
-      id={id}
-      style={{ background: "var(--ds-surface)", borderRadius: "var(--ds-radius-lg)", boxShadow: "var(--ds-shadow-01)", padding: "var(--ds-space-5)", scrollMarginTop: 90 }}
-    >
-      <div style={{ fontWeight: "var(--ds-font-weight-semibold)" }}>{titulo}</div>
-      {subtitulo && <div style={{ color: "var(--ds-color-gray-400)", fontSize: "var(--ds-font-size-body-sm)", marginBottom: "var(--ds-space-3)" }}>{subtitulo}</div>}
-      {!subtitulo && <div style={{ marginBottom: "var(--ds-space-3)" }} />}
-      {children}
-    </div>
-  );
-}
 
 // Tono del indicador de vida útil: no hay un intervalo esperado por
 // repuesto todavía (habría que sumarlo al esquema), así que por ahora esto
@@ -45,204 +30,6 @@ function toneVidaUtil(horasUso: number | null, intervaloReferencia: number): Ton
   if (horasUso >= intervaloReferencia) return "red";
   if (horasUso >= intervaloReferencia * 0.75) return "yellow";
   return "green";
-}
-
-const colones = (n: number) => `₡${Math.round(n).toLocaleString("es-CR")}`;
-const fechaBc = (iso: string | null) =>
-  iso ? new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString("es-CR", { day: "numeric", month: "short", year: "numeric" }) : "—";
-const TIPO_BC: Record<string, string> = { Item: "Repuesto", Resource: "Recurso", "G/L Account": "Cuenta" };
-
-async function loadXLSX(): Promise<typeof import("xlsx")> {
-  const m = await import("xlsx");
-  return ((m as unknown as { default?: typeof import("xlsx") }).default ?? m) as typeof import("xlsx");
-}
-
-// Excel con TODOS los costos que BC tiene cargados a la máquina (no solo
-// repuestos): hoja "Costos" con cada movimiento y hoja "Resumen" por tipo.
-async function descargarCostosBc(h: HistorialBcEquipo) {
-  const XLSX = await loadXLSX();
-  const maq = h.maquinaBc!;
-  const filas = [...h.movimientos].sort((a, b) => (a.fecha ?? "").localeCompare(b.fecha ?? "") || a.entryNo - b.entryNo);
-  const detalle: (string | number | Date | null)[][] = [
-    ["Fecha", "Tipo", "Código", "Variante", "Descripción", "Cantidad", "Unidad", "Costo unitario", "Costo total", "Documento", "Proyecto", "Tarea", "Almacén", "Proveedor", "Mov. BC"]
-  ];
-  for (const m of filas) {
-    detalle.push([
-      m.fecha ? new Date(`${m.fecha.slice(0, 10)}T12:00:00`) : null,
-      TIPO_BC[m.tipo] ?? m.tipo,
-      m.codigo,
-      m.variante,
-      m.descripcion,
-      m.cantidad,
-      m.unidad,
-      m.costoUnitario,
-      m.costoTotal,
-      m.documento,
-      m.proyecto,
-      m.tarea,
-      m.almacen,
-      m.proveedor,
-      m.entryNo
-    ]);
-  }
-  const total = filas.reduce((t, m) => t + m.costoTotal, 0);
-  detalle.push([null, "Total", null, null, null, null, null, null, total]);
-  const hojaDetalle = XLSX.utils.aoa_to_sheet(detalle, { cellDates: true, dateNF: "dd/mm/yyyy" });
-  hojaDetalle["!cols"] = [12, 10, 14, 10, 44, 10, 8, 14, 14, 16, 14, 12, 10, 30, 10].map((wch) => ({ wch }));
-  hojaDetalle["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: filas.length, c: 14 } }) };
-
-  const porTipo = new Map<string, { n: number; costo: number }>();
-  for (const m of filas) {
-    const t = TIPO_BC[m.tipo] ?? m.tipo;
-    const acc = porTipo.get(t) ?? { n: 0, costo: 0 };
-    acc.n += 1;
-    acc.costo += m.costoTotal;
-    porTipo.set(t, acc);
-  }
-  const resumen: (string | number)[][] = [
-    ["Equipo", `${h.equipo.codigo} · ${h.equipo.nombre}`],
-    ["Máquina en BC", `${maq.no}${maq.nombre ? ` · ${maq.nombre}` : ""}`],
-    ["Consultado", new Date(h.actualizado).toLocaleString("es-CR")],
-    [],
-    ["Tipo", "Movimientos", "Costo total"],
-    ...[...porTipo.entries()].map(([t, v]) => [t, v.n, v.costo]),
-    ["Total", filas.length, total]
-  ];
-  const hojaResumen = XLSX.utils.aoa_to_sheet(resumen);
-  hojaResumen["!cols"] = [{ wch: 16 }, { wch: 48 }, { wch: 16 }];
-
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, hojaDetalle, "Costos");
-  XLSX.utils.book_append_sheet(wb, hojaResumen, "Resumen");
-  const hoy = new Date().toLocaleDateString("en-CA");
-  XLSX.writeFile(wb, `costos-bc_${h.equipo.codigo || maq.no}_${maq.no}_${hoy}.xlsx`);
-}
-
-// Lo que Business Central tiene cargado al N.º de máquina del equipo (movimientos
-// de proyecto, AdelanteAPI 1.2.41.0). Con su propio pedido: BC puede tardar o
-// fallar y el resto de la ficha no tiene que esperarlo.
-function RepuestosBcEquipo({ equipoId }: { equipoId: string }) {
-  const [h, setH] = useState<HistorialBcEquipo | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [vuelta, setVuelta] = useState(0);
-  const [filtro, setFiltro] = useState("repuestos");
-  const [descargando, setDescargando] = useState(false);
-
-  useEffect(() => {
-    let vivo = true;
-    // apiGet le antepone /api/mantenimiento/ (ver conBase): va /api/equipos/…, no la ruta completa.
-    apiGet<HistorialBcEquipo>(`/api/equipos/${equipoId}/historial-bc`)
-      .then((d) => {
-        if (!vivo) return;
-        setH(d);
-        setError(null);
-      })
-      .catch((e: Error) => vivo && setError(e.message));
-    return () => {
-      vivo = false;
-    };
-  }, [equipoId, vuelta]);
-
-  const columnas: ColumnaTabla<BcMovimientoMaquina>[] = [
-    { key: "fecha", header: "Fecha", render: (m) => fechaBc(m.fecha), sortValue: (m) => m.fecha ?? "" },
-    {
-      key: "articulo",
-      header: "Artículo",
-      movil: "titulo",
-      sortValue: (m) => m.descripcion,
-      render: (m) => (
-        <div>
-          <div>{m.descripcion || m.codigo}</div>
-          <div style={{ color: "var(--ds-color-gray-400)", fontSize: "var(--ds-font-size-body-sm)" }}>
-            {[m.tipo !== "Item" ? TIPO_BC[m.tipo] ?? m.tipo : null, m.codigo, m.variante].filter(Boolean).join(" · ")}
-          </div>
-        </div>
-      )
-    },
-    { key: "cantidad", header: "Cantidad", align: "right", sortValue: (m) => m.cantidad, render: (m) => (m.cantidad ? `${m.cantidad.toLocaleString("es-CR")} ${m.unidad}`.trim() : "—") },
-    { key: "costo", header: "Costo", align: "right", sortValue: (m) => m.costoTotal, render: (m) => colones(m.costoTotal) },
-    { key: "documento", header: "Documento", render: (m) => m.documento || "—" },
-    { key: "proveedor", header: "Proveedor", render: (m) => m.proveedor || "—" }
-  ];
-
-  const maquina = h?.maquinaBc;
-  const titulo = maquina ? `Repuestos en Business Central · ${maquina.no}` : "Repuestos en Business Central";
-  const subtitulo = maquina
-    ? `Lo que BC tiene cargado a ${maquina.nombre ?? maquina.no}: compras con la máquina y repuestos consumidos del almacén.`
-    : undefined;
-
-  if (!h) {
-    return (
-      <Seccion titulo={titulo} id="repuestos-bc">
-        {error ? (
-          <div style={{ display: "flex", alignItems: "center", gap: "var(--ds-space-3)", flexWrap: "wrap" }}>
-            <span style={{ color: "var(--ds-color-red-200)" }}>{error}</span>
-            <Button label="Reintentar" color="white" size="sm" onClick={() => { setError(null); setVuelta((v) => v + 1); }} />
-          </div>
-        ) : (
-          <div style={{ color: "var(--ds-color-gray-400)" }}>Consultando Business Central...</div>
-        )}
-      </Seccion>
-    );
-  }
-
-  if (!maquina) {
-    return (
-      <Seccion titulo={titulo} id="repuestos-bc">
-        <div style={{ color: "var(--ds-color-gray-400)" }}>
-          Este equipo todavía no está ligado a su máquina de Business Central. Ligalo en Equipos → ⋯ → Editar datos del equipo → Máquina en Business Central.
-        </div>
-      </Seccion>
-    );
-  }
-
-  const repuestos = h.movimientos.filter((m) => m.tipo === "Item");
-  const filas = filtro === "repuestos" ? repuestos : h.movimientos;
-  return (
-    <Seccion titulo={titulo} subtitulo={subtitulo} id="repuestos-bc">
-      <div style={{ display: "flex", gap: "var(--ds-space-3)", flexWrap: "wrap", marginBottom: "var(--ds-space-3)" }}>
-        <Pill tone="gray">{`${h.resumen.repuestos.toLocaleString("es-CR")} ${h.resumen.repuestos === 1 ? "repuesto" : "repuestos"}`}</Pill>
-        <Pill tone="gray">{`${colones(h.resumen.costoRepuestos)} en repuestos`}</Pill>
-        <Pill tone="gray">{`${colones(h.resumen.costoTotal)} costo total`}</Pill>
-        {h.movimientos.length > 0 && (
-          <div style={{ marginLeft: "auto" }}>
-            <Button
-              label={descargando ? "Generando..." : "Descargar Excel"}
-              color="white"
-              size="sm"
-              state={descargando ? "disabled" : "standard"}
-              onClick={() => {
-                if (descargando) return;
-                setDescargando(true);
-                descargarCostosBc(h)
-                  .catch((e: Error) => setError(`No se pudo generar el Excel: ${e.message}`))
-                  .finally(() => setDescargando(false));
-              }}
-            />
-          </div>
-        )}
-      </div>
-      {error && <div style={{ color: "var(--ds-color-red-200)", marginBottom: "var(--ds-space-3)" }}>{error}</div>}
-      {h.movimientos.length > repuestos.length && (
-        <div style={{ marginBottom: "var(--ds-space-3)" }}>
-          <FilterChips
-            options={[
-              { value: "repuestos", label: `Repuestos (${repuestos.length})` },
-              { value: "todo", label: `Todos los costos (${h.movimientos.length})` }
-            ]}
-            value={filtro}
-            onChange={setFiltro}
-          />
-        </div>
-      )}
-      <Table
-        columns={columnas}
-        rows={filas}
-        getRowKey={(m) => String(m.entryNo)}
-        emptyMessage={filtro === "repuestos" ? "BC no tiene repuestos cargados a esta máquina." : "BC no tiene costos cargados a esta máquina."}
-      />
-    </Seccion>
-  );
 }
 
 interface LineaHistorial extends MovimientoRepuesto {
@@ -550,7 +337,7 @@ export default function EquipoDetallePage() {
         <Table columns={columnasRepertorio} rows={repertorio} getRowKey={(r) => r.id} emptyMessage="Este equipo todavía no tiene repuestos asignados." />
       </Seccion>
 
-      <RepuestosBcEquipo equipoId={equipo.id} />
+      <CostosBcEquipo equipoId={equipo.id} editable={puede(usuario?.rol, "equipos.editar")} />
 
       <Seccion
         titulo="Vida útil por repuesto"
