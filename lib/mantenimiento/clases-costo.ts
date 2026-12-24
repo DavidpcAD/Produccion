@@ -4,9 +4,9 @@
 //   1. movimiento  corrección a mano de UN movimiento
 //   2. codigo      cuenta, artículo o recurso exacto (vale para todas las máquinas)
 //   3. categoria   categoría del artículo en BC (vale para todas las máquinas)
-//   4. base        REGLAS_BASE y luego el tipo: recurso → operador, artículo →
-//                  mantenimiento
-//   5. sin clasificar: una cuenta que nadie clasificó todavía. Nunca se esconde.
+//   4. base        REGLAS_BASE (código y luego categoría); un recurso → operador
+//   5. sin clasificar: cuenta o artículo sin regla todavía. Un artículo de categoría
+//      desconocida cae acá y no en mantenimiento, para no inflarlo sin que se note.
 //
 // 1 a 3 se guardan en mant.ClasesCostoBc (clases-costo-db.ts). La descripción NO se
 // usa: cambia según quién digita. Preventivo y correctivo van juntos en
@@ -21,7 +21,7 @@ export const CLASES_COSTO = [
   { id: 'combustible', nombre: 'Combustible', detalle: 'diésel, gasolina', color: 'var(--ds-text)' },
   { id: 'mantenimiento', nombre: 'Mantenimiento', detalle: 'aceites, filtros, repuestos, taller', color: 'var(--ds-color-green-100)' },
   { id: 'mejora', nombre: 'Mejoras', detalle: 'agrega valor, no repara', color: 'var(--ds-color-yellow)' },
-  { id: 'sin_clasificar', nombre: 'Sin clasificar', detalle: 'cuentas sin regla todavía', color: 'var(--ds-color-red-100)' },
+  { id: 'sin_clasificar', nombre: 'Sin clasificar', detalle: 'sin regla todavía', color: 'var(--ds-color-red-100)' },
 ] as const;
 
 export type ClaseCosto = (typeof CLASES_COSTO)[number]['id'];
@@ -48,6 +48,12 @@ export interface MovimientoClasificado extends BcMovimientoMaquina {
 const REGLAS_BASE: ReglaClase[] = [
   // "Gasto por Depreciación Equipo y Maquinaria"
   { alcance: 'codigo', tipo: 'G/L Account', clave: '70-10-000-000-004', clase: 'posesion' },
+  // Diésel: también por código, por si BC no da las categorías
+  { alcance: 'codigo', tipo: 'Item', clave: 'M20-0016', clase: 'combustible' },
+  // Grasa SD Polyurea: en BC está en EQUIPO_MENOR, pero es lubricante
+  { alcance: 'codigo', tipo: 'Item', clave: 'M20-0024', clase: 'mantenimiento' },
+  { alcance: 'categoria', tipo: '', clave: 'COMBUSTIBLE', clase: 'combustible' },
+  { alcance: 'categoria', tipo: '', clave: 'REPUESTOS', clase: 'mantenimiento' },
 ];
 
 const norm = (s: string | null | undefined) => (s ?? '').trim().toUpperCase();
@@ -79,10 +85,9 @@ export function clasificarMovimientos(
     const porCategoria = categoria ? guardadas.get(llave('categoria', '', categoria)) : undefined;
     if (porCategoria) return listo(porCategoria, 'categoria');
 
-    const deBase = base.get(llave('codigo', m.tipo, m.codigo));
+    const deBase = base.get(llave('codigo', m.tipo, m.codigo)) ?? (categoria ? base.get(llave('categoria', '', categoria)) : undefined);
     if (deBase) return listo(deBase, 'base');
     if (m.tipo === 'Resource') return listo('operador', 'base');
-    if (m.tipo === 'Item') return listo('mantenimiento', 'base');
     return listo('sin_clasificar', 'base');
   });
 }
