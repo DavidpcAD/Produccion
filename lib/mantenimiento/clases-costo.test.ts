@@ -16,11 +16,19 @@ const una = (m: Partial<BcMovimientoMaquina>, reglas: ReglaClase[] = [], cats: [
   return [r.clase, r.origen];
 };
 
-test("sin reglas guardadas: depreciación, recurso, artículo y cuenta desconocida", () => {
+test("sin reglas guardadas: depreciación, recurso y lo que nadie conoce", () => {
   assert.deepEqual(una({ tipo: "G/L Account", codigo: "70-10-000-000-004" }), ["posesion", "base"]);
   assert.deepEqual(una({ tipo: "Resource", codigo: "OPER-1" }), ["operador", "base"]);
-  assert.deepEqual(una({}), ["mantenimiento", "base"]);
+  assert.deepEqual(una({}), ["sin_clasificar", "base"]);
   assert.deepEqual(una({ tipo: "G/L Account", codigo: "60-10-010-000-000" }), ["sin_clasificar", "base"]);
+});
+
+test("artículos sin reglas guardadas: por la categoría de BC, y los de código fijo aunque no haya categoría", () => {
+  assert.deepEqual(una({ codigo: "M20-0999" }, [], [["M20-0999", "COMBUSTIBLE"]]), ["combustible", "base"]);
+  assert.deepEqual(una({ codigo: "M20-0398" }, [], [["M20-0398", "REPUESTOS"]]), ["mantenimiento", "base"]);
+  assert.deepEqual(una({ codigo: "M20-0016" }), ["combustible", "base"]);
+  assert.deepEqual(una({ codigo: "M20-0024" }, [], [["M20-0024", "EQUIPO_MENOR"]]), ["mantenimiento", "base"]);
+  assert.deepEqual(una({ codigo: "M20-0500" }, [], [["M20-0500", "EQUIPO_MENOR"]]), ["sin_clasificar", "base"]);
 });
 
 test("gana el movimiento, después el código, después la categoría, después la base", () => {
@@ -39,13 +47,13 @@ test("gana el movimiento, después el código, después la categoría, después 
 });
 
 test("la regla de código es por tipo: un artículo no toma la de una cuenta con el mismo código", () => {
-  assert.deepEqual(una({ codigo: "X1" }, [{ alcance: "codigo", tipo: "G/L Account", clave: "X1", clase: "posesion" }]), ["mantenimiento", "base"]);
+  assert.deepEqual(una({ codigo: "X1" }, [{ alcance: "codigo", tipo: "G/L Account", clave: "X1", clase: "posesion" }]), ["sin_clasificar", "base"]);
 });
 
 test("los totales traen siempre las seis clases y cuadran con el total, también con reversiones", () => {
   const ms = clasificarMovimientos(
     [mov({}), mov({ entryNo: 2, costoTotal: -40 }), mov({ entryNo: 3, tipo: "Resource", costoTotal: 500 }), mov({ entryNo: 4, tipo: "G/L Account", codigo: "Z", costoTotal: 7 })],
-    [], new Map(),
+    [], new Map([["FIL-01", "REPUESTOS"]]),
   );
   const t = totalesPorClase(ms);
   assert.equal(t.length, 6);
